@@ -48,9 +48,9 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {{!-- Cada fila es también un marcador del mapa (ver mapa.js) --}}
+                    {{!-- Solo se dibuja un marcador después de recibir una posición del GPS. --}}
                     {{#each camiones}}
-                        <tr data-marcador="camion" data-lat="{{latitud}}" data-lng="{{longitud}}">
+                        <tr{{#if tieneUbicacion}} data-marcador="camion" data-lat="{{latitud}}" data-lng="{{longitud}}"{{/if}}>
                             <td>{{patente}}<template>
                                 <h3>Camión {{patente}}</h3>
                                 <p class="muted">Avance: {{avance}}</p>
@@ -60,8 +60,8 @@
                             <td>{{donacion}}</td>
                             <td>{{destino}}</td>
                             <td>{{avance}}</td>
-                            <td>{{latitud}}, {{longitud}}</td>
-                            <td>{{velocidad}}</td>
+                            <td>{{#if tieneUbicacion}}{{latitud}}, {{longitud}}{{else}}Sin ubicación{{/if}}</td>
+                            <td>{{#if tieneUbicacion}}{{velocidad}}{{else}}—{{/if}}</td>
                             <td>{{actualizacion}}</td>
                         </tr>
                     {{/each}}

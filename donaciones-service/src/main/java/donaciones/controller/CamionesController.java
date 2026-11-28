@@ -172,6 +172,7 @@ public class CamionesController {
         "donacion", donacion.getBien().getSubcategoria().nombre() + " · " + donacion.getBien().getCantidad() + " " + donacion.getBien().getUnidad(),
         "destino", donacion.getEntidadBeneficiaria().getRazonSocial(),
         "avance", "—",   // logística no informa el avance de la ruta
+        "tieneUbicacion", !ubicacion.getUltimaActualizacion().isEmpty(),
         // A 4 decimales (unos 10 metros): el GPS manda valores como -34.308000000000675
         "latitud", Math.round(ubicacion.getLatitud() * 10000) / 10000.0,
         "longitud", Math.round(ubicacion.getLongitud() * 10000) / 10000.0,

@@ -38,7 +38,7 @@ services:
   donaciones-api:
     build:
       context: .
-      dockerfile: donaciones-service/Dockerfile
+      dockerfile: donaciones-service/dockerfile
     ports:
       - "8081:8081"
     environment:
@@ -64,7 +64,7 @@ services:
   logistica-api:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: logistica-api
     ports:
       - "7070:7070"
@@ -81,7 +81,7 @@ services:
   planificador:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: planificador
     environment:
       LOGISTICA_URL: http://logistica-api:7070
@@ -93,7 +93,7 @@ services:
   mock-gps:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: mock-gps
     environment:
       LOGISTICA_URL: http://logistica-api:7070/
@@ -105,7 +105,7 @@ services:
   mock-planificador:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: mock-planificador
     environment:
       LOGISTICA_URL: http://logistica-api:7070/
