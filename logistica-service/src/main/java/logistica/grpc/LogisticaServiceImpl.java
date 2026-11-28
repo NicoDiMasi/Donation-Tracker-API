@@ -137,6 +137,11 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
               .withDescription("Error al obtener las ubicaciones de los camiones: " + e.getMessage())
               .asRuntimeException()
       );
+    } finally {
+      // El hilo de gRPC se reutiliza. La próxima consulta tiene que leer las posiciones nuevas del GPS.
+      if (rutasRepository.perThreadEntityManagerAccess().isAttached()) {
+        rutasRepository.perThreadEntityManagerAccess().dispose();
+      }
     }
   }
 

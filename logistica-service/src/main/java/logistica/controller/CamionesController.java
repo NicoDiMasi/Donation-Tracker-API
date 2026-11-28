@@ -13,7 +13,6 @@ import java.util.NoSuchElementException;
 public class CamionesController {
   private final CamionesRepository camionesRepository;
 
-  // Como no hay service ahora el controller conoce al repository
   public CamionesController(CamionesRepository camionesRepository) {
     this.camionesRepository = camionesRepository;
   }
