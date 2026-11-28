@@ -159,5 +159,7 @@ public class Router {
     // Entregas
     app.post("/api/entregas/{id}/confirmacion", donacionController::confirmarRecepcion);
     app.post("/api/entregas/{id}/rechazo", donacionController::informarNoRecibida);
+
+    app.post("/admin/donaciones/{id}/reingreso", donacionController::reingresarADeposito);
   }
 }

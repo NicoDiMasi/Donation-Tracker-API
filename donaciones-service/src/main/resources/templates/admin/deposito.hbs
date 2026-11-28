@@ -63,7 +63,13 @@
                             </td>
                             {{!-- Solo las perecederas que no están vencidas se pueden marcar --}}
                             <td>
-                                {{#if (eq vencimiento "NO_APLICA")}}
+                                {{!-- La entidad no la recibió: la administradora decide si vuelve al depósito --}}
+                                {{#if fallida}}
+                                    <span class="vencida">Entrega fallida</span>
+                                    <form action="/admin/donaciones/{{id}}/reingreso" method="post">
+                                        <button class="btn2 chico" type="submit">Reingresar al depósito</button>
+                                    </form>
+                                {{else if (eq vencimiento "NO_APLICA")}}
                                     <span class="muted">—</span>
                                 {{else if (eq vencimiento "VENCIDA")}}
                                     <span class="muted">—</span>

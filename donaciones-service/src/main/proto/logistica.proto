@@ -21,6 +21,7 @@ service LogisticaService {
   rpc CrearCamion (DatosCamion) returns (CamionResponse);
   rpc ModificarCamion (DatosCamion) returns (CamionResponse);
   rpc EliminarCamion (CamionRequest) returns (CamionResponse);
+  rpc ReingresarEntrega (ReingresarEntregaRequest) returns (ReingresarEntregaResponse);
 }
 
 // Servicio que expone donaciones-service (servidor) y consume logistica-service (cliente)
@@ -126,6 +127,16 @@ message CamionRequest {
 }
 
 message CamionResponse {
+  bool exito = 1;
+  string mensaje = 2;
+}
+
+// La administradora revisó una entrega no recibida y la donación vuelve al depósito
+message ReingresarEntregaRequest {
+  int64 idDonacion = 1;
+}
+
+message ReingresarEntregaResponse {
   bool exito = 1;
   string mensaje = 2;
 }

@@ -22,9 +22,11 @@ import io.javalin.http.HttpStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import io.github.flbulgarelli.jpa.extras.test.SimplePersistenceTest;
+import logistica.grpc.ReingresarEntregaResponse;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -159,5 +161,35 @@ class DonacionControllerTest implements SimplePersistenceTest {
     private DonacionRequestDTO dto(Long idDonante, String subcategoria) {
         return new DonacionRequestDTO(idDonante, "desc",
                 List.of(new BienDTO(false, false, subcategoria, 5, "descripción", null, null, null)));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void elDepositoMuestraLasDonacionesConEntregaFallidaParaReingresarlas() {
+        PersonaHumana donante = guardarDonante();
+        EntidadBeneficiaria entidad = new EntidadBeneficiaria("Comedor", "Calle 1", "123", List.of());
+        new EntidadBeneficiariaRepository().guardar(entidad);
+        Donacion donacion = new Donacion(donante, new Bien(Subcategoria.FIDEOS, 1, "kg", "desc", null, null, null));
+        donacion.asignarA(entidad);
+        donacion.cambiarEstado(EstadoDonacion.ENTREGA_FALLIDA, "Tocamos timbre pero nadie respondió");
+        donacionesRepository.guardar(donacion);
+
+        List<Map<String, Object>> donaciones = (List<Map<String, Object>>) controller.deposito(ctx).get("donaciones");
+
+        assertEquals(1, donaciones.size());
+        assertEquals(true, donaciones.get(0).get("fallida"));
+    }
+
+    @Test
+    void reingresarADepositoLePideALogisticaQueReingreseLaEntregaYVuelveAlDeposito() {
+        when(ctx.pathParam("id")).thenReturn("7");
+        when(logisticaGrpcClient.reingresarEntrega(7L)).thenReturn(ReingresarEntregaResponse.newBuilder()
+                .setExito(true).setMensaje("Entrega de la donación 7 reingresada al depósito").build());
+
+        controller.reingresarADeposito(ctx);
+
+        verify(logisticaGrpcClient).reingresarEntrega(7L);
+        verify(ctx).sessionAttribute("aviso", "Entrega de la donación 7 reingresada al depósito");
+        verify(ctx).redirect("/admin/donaciones");
     }
 }

@@ -14,6 +14,7 @@ public class NotificadorEntregas {
   private static final String EN_TRASLADO = "EN_TRASLADO";
   private static final String ENTREGADA = "ENTREGADA";
   private static final String ENTREGA_FALLIDA = "ENTREGA_FALLIDA";
+  private static final String EN_DEPOSITO = "EN_DEPOSITO";
 
   private final DonacionesGrpcClient donacionesGrpcClient;
 
@@ -55,5 +56,9 @@ public class NotificadorEntregas {
     } catch (Exception e) {
       throw new IllegalStateException("No se pudo notificar a donaciones-service vía gRPC", e);
     }
+  }
+
+  public void avisarEnDeposito(Entrega entrega) {
+    this.notificarEstado(entrega, EN_DEPOSITO, null);
   }
 }

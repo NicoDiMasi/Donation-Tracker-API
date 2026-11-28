@@ -97,3 +97,9 @@ La administradora carga los bienes de a uno: «+ Agregar bien» abre un recuadro
 La donación se sigue registrando en una única operación, como pide el enunciado: la tabla no guarda nada en el servidor. Cada fila lleva sus datos en inputs ocultos (`bienes[0].subcategoria`, `bienes[0].cantidad`, ...) y «Registrar donación» es el submit normal del formulario, que manda todos los bienes juntos para que el sistema arme una donación por subcategoría. Por eso no hay rutas nuevas y el controller lee los bienes igual que antes.
 
 Es el segundo lugar con JavaScript propio (`donacion-nueva.js`), porque agregar filas sin recargar la página no se puede hacer solo con HTML: sin JS, cada bien nuevo sería un pedido al servidor y se perdería lo ya escrito. El archivo maneja la tabla y conserva los archivos de foto seleccionados al editar una fila. Mostrar estado o vencimiento según lo que pida la subcategoría elegida lo resuelve el CSS (`:has`), sin JS.
+
+## Cambio de estado que informa logística: un switch en la frontera
+
+En las correcciones de la E2 se decidió que no hubiera un `if` por estado en el dominio: hay un aviso por evento en el `Notificador` (`inicioDeTraslado`, `entregaConfirmada`, `entregaFallida`) y quien llama elige cuál usar. Se descartaron el enum con un método por constante y el patrón State (ver `documentacion/entrega2_correcciones/justificaciones.md`).
+
+Logística, en cambio, informa el nuevo estado como un dato (`cambiarEstadoDonacion` por gRPC y `PATCH /api/donaciones/{id}` por REST). Por eso `DonacionesServiceImpl.avisar` y `DonacionController.cambiarEstado` tienen un `switch` que traduce ese dato al aviso que corresponde. Ese switch no decide nada del negocio: está en la frontera de integración, igual que el que traduce el JSON de un request, y el dominio no elige avisos. Sacarlo implicaría un rpc por evento (iniciar traslado, confirmar entrega, entrega fallida), lo que cambia los dos `.proto` y logística. Queda como posible mejora.

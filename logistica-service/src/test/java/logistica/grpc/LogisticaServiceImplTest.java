@@ -2,7 +2,16 @@ package logistica.grpc;
 
 import io.github.flbulgarelli.jpa.extras.test.SimplePersistenceTest;
 import io.grpc.stub.StreamObserver;
+import java.util.ArrayList;
+import java.util.List;
 import logistica.db.TransaccionPorRequest;
+import logistica.domain.Camion;
+import logistica.domain.DonacionEncolada;
+import logistica.domain.Entrega;
+import logistica.domain.EstadoEntrega;
+import logistica.domain.Ruta;
+import logistica.notificacion.NotificadorEntregas;
+import logistica.repository.CamionesRepository;
 import logistica.repository.DonacionesRepository;
 import logistica.repository.RutasRepository;
 import org.junit.jupiter.api.Test;
@@ -13,6 +22,7 @@ import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class LogisticaServiceImplTest implements SimplePersistenceTest {
 
@@ -47,6 +57,62 @@ class LogisticaServiceImplTest implements SimplePersistenceTest {
       assertEquals("unidades", pendiente.getUnidad());
       assertEquals("Av. Mitre 300", pendiente.getDestino());
       assertEquals("Comedor Sol", pendiente.getEntidadNombre());
+      donaciones.remover(pendientes);
+    });
+  }
+
+  @Test
+  void reingresarLaEntregaNoRecibidaLaDejaPendienteYLaDonacionSePuedeVolverAEncolar() {
+    var rutas = new RutasRepository();
+    var donaciones = new DonacionesRepository();
+    var donacionesGrpc = mock(DonacionesGrpcClient.class);
+    when(donacionesGrpc.cambiarEstadoDonacion(90200L, "EN_DEPOSITO", null))
+        .thenReturn(CambiarEstadoResponse.newBuilder().setExito(true).build());
+    var servicio = new LogisticaServiceImpl(
+        rutas, donaciones, new NotificadorEntregas(donacionesGrpc), new TransaccionPorRequest(), null);
+    var camion = new Camion("RE900AA", 45.0, 3.2, 12000);
+    var entrega = new Entrega(new ArrayList<>(List.of(
+        new DonacionEncolada(90200L, 5, "kg", "Av. Mitre 300", "Comedor Sol"))), "Av. Mitre 300", "Comedor Sol");
+    var ruta = new Ruta(camion, List.of(entrega));
+    ruta.iniciar();
+    entrega.marcarNoRecibida();
+    withTransaction(() -> {
+      new CamionesRepository().agregar(camion);
+      rutas.agregar(ruta);
+    });
+    @SuppressWarnings("unchecked")
+    StreamObserver<ReingresarEntregaResponse> respuesta = mock(StreamObserver.class);
+
+    servicio.reingresarEntrega(ReingresarEntregaRequest.newBuilder().setIdDonacion(90200L).build(), respuesta);
+
+    var respuestas = forClass(ReingresarEntregaResponse.class);
+    verify(respuesta).onNext(respuestas.capture());
+    assertTrue(respuestas.getValue().getExito());
+    verify(donacionesGrpc).cambiarEstadoDonacion(90200L, "EN_DEPOSITO", null);
+    withTransaction(() -> {
+      var reingresada = rutas.buscarEntregaPorId(entrega.getId()).orElseThrow();
+      assertEquals(EstadoEntrega.PENDIENTE, reingresada.getEstado());
+      assertTrue(reingresada.getListaDonaciones().isEmpty());
+    });
+
+    // reasignada a otra entidad, la donación vuelve a la cola de planificación
+    var reasignacion = TrazarRutaRequest.newBuilder()
+        .setIdDonacion("90200")
+        .setIdEntidadDestino("Calle 456")
+        .setCantidadBienes(5)
+        .setUnidad("kg")
+        .setEntidadNombre("Fundacion Esperanza")
+        .build();
+    @SuppressWarnings("unchecked")
+    StreamObserver<TrazarRutaResponse> respuestaTrazar = mock(StreamObserver.class);
+    servicio.trazarRuta(reasignacion, respuestaTrazar);
+
+    withTransaction(() -> {
+      var pendientes = donaciones.obtenerTodas().stream()
+          .filter(donacion -> donacion.getDonacionID() == 90200L)
+          .toList();
+      assertEquals(1, pendientes.size());
+      assertEquals("Calle 456", pendientes.get(0).getDestino());
       donaciones.remover(pendientes);
     });
   }

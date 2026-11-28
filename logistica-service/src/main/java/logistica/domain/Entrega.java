@@ -11,6 +11,7 @@ import javax.persistence.Id;
 import javax.persistence.JoinColumn;
 import javax.persistence.OneToMany;
 import javax.persistence.Table;
+import java.util.ArrayList;
 import java.util.List;
 @Entity
 @Table(name = "entregas")
@@ -107,5 +108,12 @@ public class Entrega {
 
   public String getJustificacion() {
     return justificacion;
+  }
+
+  // al reingresar, las donaciones salen de esta entrega: se reasignan y vuelven a encolarse con TrazarRuta
+  public List<DonacionEncolada> sacarDonaciones() {
+    List<DonacionEncolada> donaciones = new ArrayList<>(listaDonaciones);
+    listaDonaciones.clear();
+    return donaciones;
   }
 }

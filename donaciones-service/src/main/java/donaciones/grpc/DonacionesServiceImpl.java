@@ -74,6 +74,7 @@ public class DonacionesServiceImpl extends DonacionesServiceGrpc.DonacionesServi
   }
 
   // Igual que DonacionController.cambiarEstado; datosAdicionales depende del estado (comprobante o motivo)
+  // El switch traduce el estado que manda logística al aviso del evento: ver justificaciones de la E4
   private void avisar(Donacion donacion, EstadoDonacion estado, String datosAdicionales) {
     switch (estado) {
       case EN_TRASLADO -> notificador.inicioDeTraslado(donacion);

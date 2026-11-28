@@ -276,4 +276,30 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
         .setEstadoTexto(camion.getEstado().texto())
         .build();
   }
+
+  // La administradora decidió que la donación vuelve al depósito: la entrega queda Pendiente
+  // y sus donaciones vuelven a En depósito en donaciones, para reasignarlas y replanificarlas
+  @Override
+  public void reingresarEntrega(ReingresarEntregaRequest request, StreamObserver<ReingresarEntregaResponse> responseObserver) {
+    Long donacionId = request.getIdDonacion();
+    try {
+      transaccion.withTransaction(() -> {
+        Entrega entrega = rutasRepository.buscarEntregaPorDonacionId(donacionId)
+            .orElseThrow(() -> new NoSuchElementException("No se encontró entrega para la donación: " + donacionId));
+        entrega.reingresarADeposito();
+        notificadorEntregas.avisarEnDeposito(entrega);
+        donacionesRepository.remover(entrega.sacarDonaciones());
+      });
+      responseObserver.onNext(ReingresarEntregaResponse.newBuilder().setExito(true)
+          .setMensaje("Entrega de la donación " + donacionId + " reingresada al depósito").build());
+    } catch (Exception e) {
+      responseObserver.onNext(ReingresarEntregaResponse.newBuilder().setExito(false)
+          .setMensaje("No se pudo reingresar la entrega: " + e.getMessage()).build());
+    } finally {
+      if (rutasRepository.perThreadEntityManagerAccess().isAttached()) {
+        rutasRepository.perThreadEntityManagerAccess().dispose();
+      }
+    }
+    responseObserver.onCompleted();
+  }
 }

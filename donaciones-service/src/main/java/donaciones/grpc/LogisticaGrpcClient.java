@@ -9,6 +9,8 @@ import logistica.grpc.CamionResponse;
 import logistica.grpc.CamionesRequest;
 import logistica.grpc.DatosCamion;
 import logistica.grpc.LogisticaServiceGrpc;
+import logistica.grpc.ReingresarEntregaRequest;
+import logistica.grpc.ReingresarEntregaResponse;
 import logistica.grpc.ReportarEntregaRequest;
 import logistica.grpc.ReportarEntregaResponse;
 import logistica.grpc.RutaRequest;
@@ -105,5 +107,12 @@ public class LogisticaGrpcClient {
 
   public CamionResponse eliminarCamion(Long id) {
     return blockingStub.eliminarCamion(CamionRequest.newBuilder().setId(id).build());
+  }
+
+  public ReingresarEntregaResponse reingresarEntrega(Long donacionId) {
+    ReingresarEntregaRequest request = ReingresarEntregaRequest.newBuilder()
+        .setIdDonacion(donacionId)
+        .build();
+    return blockingStub.withDeadlineAfter(10, java.util.concurrent.TimeUnit.SECONDS).reingresarEntrega(request);
   }
 }
