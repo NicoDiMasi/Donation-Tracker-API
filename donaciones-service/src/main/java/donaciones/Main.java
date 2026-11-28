@@ -14,6 +14,7 @@ import donaciones.repository.EntidadBeneficiariaRepository;
 import donaciones.repository.PersonasAdministradorasRepository;
 import donaciones.repository.NotificacionRepository;
 import donaciones.repository.SugerenciaAsignacionRepository;
+import donaciones.retrofit_client.RetrofitConfig;
 import donaciones.web.Router;
 import donaciones.web.SesionUsuario;
 import donaciones.repository.UsuarioRepository;
@@ -64,7 +65,8 @@ public class Main {
     AsignacionesController asignacionesController = new AsignacionesController(
         donacionesRepository, entidadRepo, sugerenciasRepository, logisticaGrpcClient, notificador, organizadorAsignaciones);
 
-    CamionesController camionesController = new CamionesController(logisticaGrpcClient, donacionesRepository);
+    CamionesController camionesController = new CamionesController(logisticaGrpcClient, donacionesRepository,
+        new RetrofitConfig().logisticaAPICalls());
     NotificacionesController notificacionesController = new NotificacionesController(notificacionRepository);
     PublicoController publicoController = new PublicoController();
     SesionController sesionController = new SesionController(new UsuarioRepository());

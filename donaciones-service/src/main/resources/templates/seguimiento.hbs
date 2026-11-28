@@ -17,8 +17,61 @@
             <h1>{{titulo}}</h1>
             <p class="muted">{{subtitulo}}</p>
         </div>
-        {{#if camiones}}<a class="btn2" href="/{{rol}}/seguimiento">Actualizar</a>{{/if}}
+        {{#if (eq rol "admin")}}
+            <a class="btn2" href="/admin/seguimiento">Actualizar</a>
+        {{else if camiones}}
+            <a class="btn2" href="/{{rol}}/seguimiento">Actualizar</a>
+        {{/if}}
     </div>
+
+    {{#if (eq rol "admin")}}
+        <section class="card" aria-labelledby="titulo-rutas">
+            <div class="encabezado-con-accion">
+                <h2 id="titulo-rutas">Rutas planificadas y en curso</h2>
+                <form method="post" action="/admin/seguimiento/planificar">
+                    <button class="btn" type="submit">Planificar rutas</button>
+                </form>
+            </div>
+            {{#if errorRutas}}
+                <p class="aviso" role="status">{{errorRutas}}</p>
+            {{else if rutas}}
+                <div class="tbl">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Ruta</th>
+                                <th scope="col">Camión</th>
+                                <th scope="col">Destinos</th>
+                                <th scope="col">Estado</th>
+                                <th scope="col">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {{#each rutas}}
+                                <tr>
+                                    <td>#{{id}}</td>
+                                    <td>{{patente}}</td>
+                                    <td>{{destinos}}</td>
+                                    <td><span class="chip{{#unless puedeIniciar}} ok{{/unless}}">{{estado}}</span></td>
+                                    <td>
+                                        {{#if puedeIniciar}}
+                                            <form method="post" action="/admin/seguimiento/rutas/{{id}}/inicio">
+                                                <button class="btn2 chico" type="submit" aria-label="Iniciar ruta #{{id}}">Iniciar ruta</button>
+                                            </form>
+                                        {{else}}
+                                            —
+                                        {{/if}}
+                                    </td>
+                                </tr>
+                            {{/each}}
+                        </tbody>
+                    </table>
+                </div>
+            {{else}}
+                <p class="muted">No hay rutas planificadas ni en curso.</p>
+            {{/if}}
+        </section>
+    {{/if}}
 
     {{#if camiones}}
         <div class="mapa"></div>
@@ -68,6 +121,8 @@
                 </tbody>
             </table>
         </div>
+    {{else if errorSeguimiento}}
+        <p class="aviso" role="status">{{errorSeguimiento}}</p>
     {{else}}
         <p class="muted">No hay entregas en camino en este momento.</p>
     {{/if}}

@@ -87,7 +87,7 @@ class RegistroHttpTest {
                 org.mockito.Mockito.mock(donaciones.controller.DonanteController.class),
                 new EntidadesBeneficiariasController(new EntidadBeneficiariaRepository()),
                 org.mockito.Mockito.mock(donaciones.controller.AsignacionesController.class),
-                new donaciones.controller.CamionesController(null, new DonacionRepository()),
+                new donaciones.controller.CamionesController(null, new DonacionRepository(), null),
                 new NotificacionesController(new NotificacionRepository()), new PublicoController(), controller).configure(app);
         app.start(0);
     }

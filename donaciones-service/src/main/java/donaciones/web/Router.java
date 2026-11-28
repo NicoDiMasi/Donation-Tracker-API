@@ -108,6 +108,8 @@ public class Router {
     app.post("/admin/asignaciones/{id}", asignacionesController::confirmarDestino);
     app.get("/admin/camiones", ctx -> ctx.render("admin/camiones", camionesController.camiones(ctx)));
     app.get("/admin/seguimiento", ctx -> ctx.render("seguimiento", camionesController.seguimientoAdmin()));
+    app.post("/admin/seguimiento/planificar", camionesController::planificarRutas);
+    app.post("/admin/seguimiento/rutas/{id}/inicio", camionesController::iniciarRuta);
     app.post("/admin/camiones", camionesController::crearCamion);
     app.post("/admin/camiones/{id}", camionesController::modificarCamion);
     app.post("/admin/camiones/{id}/eliminar", camionesController::eliminarCamion);
