@@ -126,6 +126,9 @@
     {{else}}
         <p class="muted">No hay entregas en camino en este momento.</p>
     {{/if}}
+    {{#if actualizarTrasPlanificar}}
+        <script>window.setTimeout(() => window.location.reload(), 3000);</script>
+    {{/if}}
 {{/partial}}
 
 {{> layout}}

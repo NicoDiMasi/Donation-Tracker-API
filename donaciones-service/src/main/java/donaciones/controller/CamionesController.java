@@ -84,12 +84,13 @@ public class CamionesController {
   }
 
   // Monitoreo de la flota que pide la entrega 2: el admin ve todos los camiones en ruta, sin filtro
-  public Map<String, Object> seguimientoAdmin() {
+  public Map<String, Object> seguimientoAdmin(Context ctx) {
     Map<String, Object> model = new HashMap<>();
     model.put("titulo", "Seguimiento de camiones");
     model.put("rol", "admin");
     model.put("seccion", "seguimiento");
     model.put("subtitulo", "Todos los camiones en ruta y el avance de sus entregas.");
+    model.put("actualizarTrasPlanificar", Boolean.TRUE.equals(ctx.consumeSessionAttribute("actualizarTrasPlanificar")));
     cargarRutas(model);
     // Todas las donaciones en traslado: logística devuelve los camiones que las llevan
     List<Donacion> donacionesEnTraslado = donacionRepository.obtenerTodas().stream()
@@ -151,7 +152,10 @@ public class CamionesController {
     try {
       var respuesta = logisticaApi.planificarRutas().execute();
       aviso = switch (respuesta.code()) {
-        case 202 -> "Planificación solicitada. Actualizá el listado en unos segundos para ver las rutas nuevas.";
+        case 202 -> {
+          ctx.sessionAttribute("actualizarTrasPlanificar", true);
+          yield "Planificación solicitada. El listado se actualizará en unos segundos.";
+        }
         case 200 -> "No hay donaciones pendientes de planificar.";
         default -> "Logística no pudo solicitar la planificación de rutas.";
       };

@@ -48,7 +48,7 @@
                         <tr>
                             <td>{{id}}</td>
                             <td>{{bien}}</td>
-                            <td>{{#if fotoBienUrl}}<img class="foto-mini" src="{{fotoBienUrl}}" alt="Foto de {{bien}}" loading="lazy">{{else}}—{{/if}}</td>
+                            <td>{{> foto-bien}}</td>
                             <td>{{cantidad}}</td>
                             <td>{{donante}}</td>
                             <td>{{ingreso}}</td>
@@ -87,6 +87,7 @@
     {{else}}
         <p class="muted">No hay donaciones en depósito con esos filtros.</p>
     {{/if}}
+    {{> visor-foto}}
 {{/partial}}
 
 {{> layout}}

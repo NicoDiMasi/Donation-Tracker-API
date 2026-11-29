@@ -66,7 +66,7 @@
                         <tr>
                             <td>{{fecha}}</td>
                             <td>{{bien}}</td>
-                            <td>{{#if fotoBienUrl}}<img class="foto-mini" src="{{fotoBienUrl}}" alt="Foto de {{bien}}" loading="lazy">{{else}}—{{/if}}</td>
+                            <td>{{> foto-bien}}</td>
                             <td>{{cantidad}}</td>
                             {{!-- La clase del chip es el nombre del estado (EstadoDonacion) --}}
                             <td><span class="chip {{estado}}">{{estadoTexto}}</span></td>
@@ -98,6 +98,7 @@
             {{#each historial.fotos}}<a href="{{url}}">Ver foto de recepción</a>{{/each}}
         </section>
     {{/if}}
+    {{> visor-foto}}
 {{/partial}}
 
 {{> layout}}

@@ -78,6 +78,32 @@ body { min-height: 100vh; }
 .ph.foto, img.foto { height: 140px; }
 img.foto { width: 100%; object-fit: cover; border-radius: 8px; }
 .foto-mini { width: 72px; height: 56px; object-fit: cover; border-radius: 6px; }
+.foto-enlace { display: inline-block; vertical-align: middle; border-radius: 6px; cursor: zoom-in; }
+.foto-enlace .foto-mini { display: block; }
+.visor-foto { padding: 0; border: 0; border-radius: 10px; background: var(--color-superficie); }
+.visor-foto::backdrop { background: rgb(0 0 0 / 65%); }
+.visor-foto-imagen {
+    display: block;
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    object-fit: contain;
+}
+.visor-foto [hidden] { display: none; }
+.visor-foto-cerrar {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--color-borde);
+    border-radius: 50%;
+    background: var(--color-superficie);
+    color: var(--color-principal-oscuro);
+    font: 24px/1 system-ui, sans-serif;
+    cursor: pointer;
+}
+.visor-foto-error { padding: 3.5rem 1rem 1rem; }
 
 /* Mapa de MapLibre (mapa.js). font: inherit le saca la letra que le pone MapLibre */
 .mapa { position: relative; height: 420px; border: 1px solid var(--color-borde); border-radius: 10px; font: inherit; }
