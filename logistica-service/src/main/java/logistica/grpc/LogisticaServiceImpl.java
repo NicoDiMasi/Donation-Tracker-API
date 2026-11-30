@@ -150,24 +150,19 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
     try {
       Long donacionId = request.getEntregaId();
 
-      // Lo mismo que EntregasController.confirmar y marcarNoRecibida, en una transacción porque acá no hay request HTTP
       transaccion.withTransaction(() -> {
+        Ruta ruta = rutasRepository.bloquearRutaDeDonacion(donacionId);
         Entrega entrega = rutasRepository.buscarEntregaPorDonacionId(donacionId)
             .orElseThrow(() -> new NoSuchElementException("No se encontró entrega para la donación: " + donacionId));
-        Ruta ruta = rutasRepository.buscarRutaPorEntregaId(entrega.getId())
-            .orElseThrow(() -> new IllegalStateException("Entrega sin ruta: " + entrega.getId()));
-
-        entrega.justificar(request.getJustificacion());
+        if (!entrega.resolverDonacion(donacionId, request.getExito())) return;
+        String detalle = request.getJustificacion();
+        if (entrega.getListaDonaciones().size() == 1) entrega.justificar(detalle);
         if (request.getExito()) {
-          entrega.marcarEntregada();
           String comprobante = entrega.getComprobante() + ", " + LocalDateTime.now().format(FORMATO_FECHA) + ", " + ruta.getCamion().getPatente();
-          notificadorEntregas.avisarEntregada(entrega,
-              request.getJustificacion().isBlank() ? comprobante : comprobante + ". " + request.getJustificacion());
-        } else {
-          entrega.marcarNoRecibida();
-          notificadorEntregas.avisarFallida(entrega);
+          detalle = detalle.isBlank() ? comprobante : comprobante + ". " + detalle;
         }
         ruta.completarSiTermino();
+        notificadorEntregas.avisarRecepcion(donacionId, request.getExito(), detalle);
       });
 
       ReportarEntregaResponse response = ReportarEntregaResponse.newBuilder()
@@ -282,18 +277,17 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
         .build();
   }
 
-  // La administradora decidió que la donación vuelve al depósito: la entrega queda Pendiente
-  // y sus donaciones vuelven a En depósito en donaciones, para reasignarlas y replanificarlas
+  // La administradora confirma el regreso físico de la donación rechazada.
   @Override
   public void reingresarEntrega(ReingresarEntregaRequest request, StreamObserver<ReingresarEntregaResponse> responseObserver) {
     Long donacionId = request.getIdDonacion();
     try {
       transaccion.withTransaction(() -> {
+        rutasRepository.bloquearRutaDeDonacion(donacionId);
         Entrega entrega = rutasRepository.buscarEntregaPorDonacionId(donacionId)
             .orElseThrow(() -> new NoSuchElementException("No se encontró entrega para la donación: " + donacionId));
-        entrega.reingresarADeposito();
-        notificadorEntregas.avisarEnDeposito(entrega);
-        donacionesRepository.remover(entrega.sacarDonaciones());
+        donacionesRepository.remover(List.of(entrega.retirarRechazada(donacionId)));
+        notificadorEntregas.avisarEnDeposito(donacionId);
       });
       responseObserver.onNext(ReingresarEntregaResponse.newBuilder().setExito(true)
           .setMensaje("Entrega de la donación " + donacionId + " reingresada al depósito").build());

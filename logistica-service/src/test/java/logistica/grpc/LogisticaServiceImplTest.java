@@ -27,6 +27,55 @@ import static org.mockito.Mockito.when;
 class LogisticaServiceImplTest implements SimplePersistenceTest {
 
   @Test
+  void cadaDonacionTieneSuRecepcionYSoloLaRechazadaPuedeReingresar() {
+    var rutas = new RutasRepository();
+    var cliente = mock(DonacionesGrpcClient.class);
+    when(cliente.cambiarEstadoDonacion(org.mockito.ArgumentMatchers.anyLong(),
+        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.nullable(String.class)))
+        .thenReturn(CambiarEstadoResponse.newBuilder().setExito(true).build());
+    var servicio = new LogisticaServiceImpl(rutas, new DonacionesRepository(),
+        new NotificadorEntregas(cliente), new TransaccionPorRequest(), null);
+    var camion = new Camion("MX901AA", 30, 2, 900);
+    var parada = new Entrega(List.of(
+        new DonacionEncolada(90401L, 6, "unidades", "Escuela", "Escuela"),
+        new DonacionEncolada(90402L, 8, "unidades", "Escuela", "Escuela")), "Escuela", "Escuela");
+    var ruta = new Ruta(camion, List.of(parada));
+    ruta.iniciar();
+    withTransaction(() -> {
+      new CamionesRepository().agregar(camion);
+      rutas.agregar(ruta);
+    });
+
+    var confirmacion = ReportarEntregaRequest.newBuilder().setEntregaId(90401L).setExito(true).build();
+    @SuppressWarnings("unchecked")
+    StreamObserver<ReportarEntregaResponse> respuestas = mock(StreamObserver.class);
+    servicio.reportarEntrega(confirmacion, respuestas);
+    servicio.reportarEntrega(confirmacion, respuestas);
+    withTransaction(() -> assertEquals(EstadoEntrega.EN_TRASLADO,
+        rutas.buscarEntregaPorId(parada.getId()).orElseThrow().getEstado()));
+    servicio.reportarEntrega(ReportarEntregaRequest.newBuilder().setEntregaId(90402L)
+        .setJustificacion("Faltaron las camperas").build(), respuestas);
+    var captor = forClass(ReportarEntregaResponse.class);
+    verify(respuestas, times(3)).onNext(captor.capture());
+    assertTrue(captor.getAllValues().stream().allMatch(ReportarEntregaResponse::getExito));
+    verify(cliente).cambiarEstadoDonacion(org.mockito.ArgumentMatchers.eq(90401L),
+        org.mockito.ArgumentMatchers.eq("ENTREGADA"), org.mockito.ArgumentMatchers.contains("MX901AA"));
+    verify(cliente).cambiarEstadoDonacion(90402L, "ENTREGA_FALLIDA", "Faltaron las camperas");
+    org.mockito.Mockito.verifyNoMoreInteractions(cliente);
+    @SuppressWarnings("unchecked")
+    StreamObserver<ReingresarEntregaResponse> reingreso = mock(StreamObserver.class);
+    servicio.reingresarEntrega(ReingresarEntregaRequest.newBuilder().setIdDonacion(90402L).build(), reingreso);
+    withTransaction(() -> {
+      Ruta guardada = rutas.buscarPorId(ruta.getId()).orElseThrow();
+      assertTrue(guardada.getCamion().estaDisponible());
+      Entrega entrega = guardada.getEntregas().get(0);
+      assertEquals(EstadoEntrega.PARCIAL, entrega.getEstado());
+      assertEquals(List.of(90401L), entrega.getListaDonaciones().stream()
+          .map(DonacionEncolada::getDonacionID).toList());
+    });
+  }
+
+  @Test
   void recibeLaAsignacionPorGrpcYLaDejaPendienteUnaSolaVez() {
     var donaciones = new DonacionesRepository();
     var servicio = new LogisticaServiceImpl(

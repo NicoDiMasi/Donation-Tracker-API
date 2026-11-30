@@ -48,6 +48,15 @@ public class RutasRepository implements WithSimplePersistenceUnit {
         .findFirst();
   }
 
+  // Serializa las recepciones de la misma ruta antes de leer el estado de sus paradas.
+  public Ruta bloquearRutaDeDonacion(long donacionId) {
+    return createQuery("select r from Ruta r join r.entregas e join e.listaDonaciones d "
+        + "where d.donacionID = :id", Ruta.class)
+        .setParameter("id", donacionId)
+        .setLockMode(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+        .getSingleResult();
+  }
+
   public List<UbicacionCamion> obtenerUbicacionCamionesPorIdsDonaciones(List<Long> idsDonaciones) {
     if (idsDonaciones == null || idsDonaciones.isEmpty()) {
       return List.of();
@@ -91,13 +100,8 @@ public class RutasRepository implements WithSimplePersistenceUnit {
     Entrega entrega = buscarEntregaPorDonacionId(donacionId)
         .orElseThrow(() -> new NoSuchElementException("No se encontró entrega para la donación: " + donacionId));
 
-    // El mismo aviso puede repetirse si se perdió la respuesta del primer intento.
-    if (entrega.getEstado() == nuevoEstado) return;
-
-    if (nuevoEstado == EstadoEntrega.ENTREGADA) {
-      entrega.marcarEntregada();
-    } else if (nuevoEstado == EstadoEntrega.NO_RECIBIDA) {
-      entrega.marcarNoRecibida();
+    if (nuevoEstado == EstadoEntrega.ENTREGADA || nuevoEstado == EstadoEntrega.NO_RECIBIDA) {
+      entrega.resolverDonacion(donacionId, nuevoEstado == EstadoEntrega.ENTREGADA);
     }
   }
 

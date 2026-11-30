@@ -23,11 +23,17 @@ public class NotificadorEntregas {
   }
 
   public void avisarListaParaEntregar(List<Entrega> entregas) {
-    entregas.forEach(entrega -> this.notificarEstado(entrega, LISTA_PARA_ENTREGAR, null));
+    avisarDonacionesListas(entregas.stream()
+        .flatMap(entrega -> entrega.getListaDonaciones().stream())
+        .map(DonacionEncolada::getDonacionID).toList());
+  }
+
+  public void avisarDonacionesListas(List<Long> idsDonaciones) {
+    idsDonaciones.forEach(id -> avisarDonacion(id, LISTA_PARA_ENTREGAR, null));
   }
 
   public void avisarEnTraslado(List<Entrega> entregas) {
-    entregas.forEach(entrega -> this.notificarEstado(entrega, EN_TRASLADO, "https://miratuenvio.com/ABC123"));
+    entregas.forEach(entrega -> this.notificarEstado(entrega, EN_TRASLADO, null));
   }
 
   public void avisarEntregada(Entrega entrega, String datosAdicionales) {
@@ -58,7 +64,16 @@ public class NotificadorEntregas {
     }
   }
 
-  public void avisarEnDeposito(Entrega entrega) {
-    this.notificarEstado(entrega, EN_DEPOSITO, null);
+  public void avisarRecepcion(long idDonacion, boolean recibida, String detalle) {
+    avisarDonacion(idDonacion, recibida ? ENTREGADA : ENTREGA_FALLIDA, detalle);
+  }
+
+  public void avisarEnDeposito(long idDonacion) {
+    avisarDonacion(idDonacion, EN_DEPOSITO, null);
+  }
+
+  private void avisarDonacion(long idDonacion, String estado, String detalle) {
+    CambiarEstadoResponse respuesta = donacionesGrpcClient.cambiarEstadoDonacion(idDonacion, estado, detalle);
+    if (!respuesta.getExito()) throw new IllegalStateException(respuesta.getMensaje());
   }
 }

@@ -1,6 +1,7 @@
 package logistica.controller;
 
 import io.javalin.http.Context;
+import logistica.db.TransaccionPorRequest;
 import logistica.domain.Camion;
 import logistica.domain.DonacionEncolada;
 import logistica.domain.Entrega;
@@ -79,7 +80,19 @@ public class PlanificadorController {
       rutas.forEach(rutasRepository::agregar);
       donacionesRepository.agregarTodos(body.donacionesNoAsignadas());
 
-      rutas.forEach(ruta -> notificadorEntregas.avisarListaParaEntregar(ruta.getEntregas()));
+      // Capturamos valores antes de cerrar el EntityManager del request.
+      List<Long> idsDonaciones = rutas.stream()
+          .flatMap(ruta -> ruta.getEntregas().stream())
+          .flatMap(entrega -> entrega.getListaDonaciones().stream())
+          .map(DonacionEncolada::getDonacionID).toList();
+      TransaccionPorRequest.despuesDelCommit(() -> {
+        try {
+          notificadorEntregas.avisarDonacionesListas(idsDonaciones);
+        } catch (RuntimeException e) {
+          // Las rutas ya se guardaron. Reenviar el callback podría duplicarlas.
+          logger.error("Rutas guardadas; quedó pendiente avisar a Donaciones sobre {}", idsDonaciones, e);
+        }
+      });
 
       ctx.status(201).json(rutas);
     } catch (IllegalArgumentException e) {
