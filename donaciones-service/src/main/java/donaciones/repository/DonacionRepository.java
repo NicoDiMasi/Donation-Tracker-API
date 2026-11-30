@@ -3,6 +3,7 @@ package donaciones.repository;
 import donaciones.domain.Donacion;
 import donaciones.db.TransaccionPorRequest;
 import donaciones.domain.EstadoDonacion;
+import donaciones.domain.Subcategoria;
 import io.github.flbulgarelli.jpa.extras.simple.WithSimplePersistenceUnit;
 
 import java.util.List;
@@ -80,6 +81,18 @@ public class DonacionRepository implements WithSimplePersistenceUnit {
     TransaccionPorRequest.iniciarSiEsNecesario();
     return createQuery("from Donacion d where d.estado = :estado", Donacion.class)
         .setParameter("estado", estado)
+        .getResultList();
+  }
+
+  // Las vencidas siguen en el depósito, marcadas: las marca a mano la administradora
+  // Las de entrega fallida esperan que la administradora las reingrese
+  public List<Donacion> enDeposito(List<Subcategoria> subcategorias, boolean soloVencidas) {
+    TransaccionPorRequest.iniciarSiEsNecesario();
+    List<EstadoDonacion> estados = soloVencidas ? List.of(EstadoDonacion.VENCIDA)
+        : List.of(EstadoDonacion.EN_DEPOSITO, EstadoDonacion.VENCIDA, EstadoDonacion.ENTREGA_FALLIDA);
+    return createQuery("from Donacion d where d.estado in :estados and d.bien.subcategoria in :subcategorias order by d.id", Donacion.class)
+        .setParameter("estados", estados)
+        .setParameter("subcategorias", subcategorias)
         .getResultList();
   }
 }

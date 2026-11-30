@@ -548,28 +548,10 @@ public class DonacionController {
     model.put("rol", "admin");
     model.put("seccion", "deposito");
 
-    DateTimeFormatter formatoFecha = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-    model.put("donaciones", donacionesRepository.obtenerTodas().stream()
-        // Las vencidas siguen en el depósito, marcadas: las marca a mano la administradora
-        // Las de entrega fallida esperan que la administradora las reingrese
-        .filter(d -> d.getEstado() == EstadoDonacion.EN_DEPOSITO || d.getEstado() == EstadoDonacion.VENCIDA
-            || d.getEstado() == EstadoDonacion.ENTREGA_FALLIDA)
-        .filter(d -> subcategoria.isEmpty() || subcategoria.equals(d.getBien().getSubcategoria().name()))
-        .filter(d -> vence.isEmpty() || d.getEstado() == EstadoDonacion.VENCIDA)
-        .map(d -> Map.of(
-            "id", d.getId().toString(),
-            "bien", d.getBien().getSubcategoria().nombre(),
-            "fotoBien", fotoBienParaVista(d, "admin"),
-            "cantidad", d.getBien().getCantidad() + " " + d.getBien().getUnidad(),
-            "donante", d.getDonante().getNombre(),
-            "ingreso", d.getFecha().format(formatoFecha),
-            "vence", d.getBien().getVencimiento() == null ? "—" : d.getBien().getVencimiento().format(formatoFecha),
-            // VENCIDA: ya marcada; NO_APLICA: no es perecedero; vacío: se puede marcar
-            "vencimiento", d.getEstado() == EstadoDonacion.VENCIDA ? "VENCIDA"
-                : d.getBien().getVencimiento() == null ? "NO_APLICA" : "",
-            // Aviso hasta que la administradora la marque
-            "proximo", d.getEstado() != EstadoDonacion.VENCIDA && d.getBien().proximoAVencer(),
-            "fallida", d.getEstado() == EstadoDonacion.ENTREGA_FALLIDA))
+    List<Subcategoria> subcategorias = subcategoria.isEmpty()
+        ? List.of(Subcategoria.values()) : List.of(Subcategoria.valueOf(subcategoria));
+    model.put("donaciones", donacionesRepository.enDeposito(subcategorias, !vence.isEmpty()).stream()
+        .map(DonacionDepositoDTO::new)
         .toList());
     model.put("categorias", Arrays.stream(Categoria.values())
         .map(c -> Map.of(
@@ -832,7 +814,7 @@ public class DonacionController {
     return referencia != null && referencia.startsWith(PREFIJO_FOTO_BLOB);
   }
 
-  private static Map<String, Object> fotoBienParaVista(Donacion donacion, String rol) {
+  static Map<String, Object> fotoBienParaVista(Donacion donacion, String rol) {
     String referencia = Objects.toString(donacion.getBien().getFoto(), "").strip();
     if (esFotoBlob(referencia)) {
       return Map.of("url", "/" + rol + "/donaciones/" + donacion.getId() + "/foto-bien", "ampliable", true);

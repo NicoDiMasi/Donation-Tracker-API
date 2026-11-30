@@ -10,12 +10,15 @@ import donaciones.domain.notificacion.Contacto;
 import donaciones.domain.notificacion.ContactoPorEmail;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class AsignacionesTest {
   @Test
@@ -107,6 +110,52 @@ public class AsignacionesTest {
     cantidadesRequeridas.put(subcategoria, cantidadRequerida);
     Necesidad necesidad = new Necesidad(subcategoria.name() + " de cualquier tipo", false, null, null, cantidadesRequeridas);
     entidad.registrarNecesidad(necesidad);
+    return entidad;
+  }
+
+  @Test
+  void prioridadSubAtendidosOrdenaDeMenosAMasDonacionesDelUltimoTrimestre() {
+    Donacion fideos = crearDonacionDeFideos(crearDonanteHumanoSimple("Juan", "Perez"));
+    EntidadBeneficiaria comedor = entidadConDonacionesDelTrimestre(5);
+    EntidadBeneficiaria escuela = entidadConDonacionesDelTrimestre(0);
+    EntidadBeneficiaria iglesia = entidadConDonacionesDelTrimestre(2);
+
+    List<EntidadBeneficiaria> sugeridas = new PrioridadSubAtendidos().sugerirEntidades(fideos, List.of(comedor, escuela, iglesia));
+
+    assertEquals(List.of(escuela, iglesia, comedor), sugeridas);
+  }
+
+  @Test
+  void prioridadSubAtendidosSugiereComoMaximoDiezEntidades() {
+    Donacion fideos = crearDonacionDeFideos(crearDonanteHumanoSimple("Juan", "Perez"));
+    List<EntidadBeneficiaria> entidades = new ArrayList<>();
+    for (int donaciones = 11; donaciones >= 0; donaciones--) {
+      entidades.add(entidadConDonacionesDelTrimestre(donaciones));
+    }
+
+    List<EntidadBeneficiaria> sugeridas = new PrioridadSubAtendidos().sugerirEntidades(fideos, entidades);
+
+    assertEquals(10, sugeridas.size());
+    assertEquals(0, sugeridas.get(0).getDonacionesUltimoTrimestre());
+    assertEquals(9, sugeridas.get(9).getDonacionesUltimoTrimestre());
+  }
+
+  @Test
+  void compatibilidadSemanticaSugiereComoMaximoDiezEntidades() {
+    Donacion fideos = crearDonacionDeFideos(crearDonanteHumanoSimple("Juan", "Perez"));
+    List<EntidadBeneficiaria> entidades = new ArrayList<>();
+    for (int i = 1; i <= 12; i++) {
+      entidades.add(crearEntidadConNecesidadDeFideos("Comedor " + i, "Calle " + i, "1100000" + i));
+    }
+
+    List<EntidadBeneficiaria> sugeridas = new CompatibilidadSemantica().sugerirEntidades(fideos, entidades);
+
+    assertEquals(entidades.subList(0, 10), sugeridas);
+  }
+
+  private EntidadBeneficiaria entidadConDonacionesDelTrimestre(int cantidad) {
+    EntidadBeneficiaria entidad = mock(EntidadBeneficiaria.class);
+    when(entidad.getDonacionesUltimoTrimestre()).thenReturn(cantidad);
     return entidad;
   }
 }

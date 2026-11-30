@@ -316,4 +316,26 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     entidad.registrarNecesidad(necesidad);
     return entidad;
   }
+
+  @Test
+  void confirmarDestino_asignaLaEntidadElegidaEnElFormularioYVuelveAAsignaciones() {
+    PersonaHumana donante = crearDonanteHumanoSimple("Mateo", "Lopez");
+    Donacion donacionEnDeposito = crearDonacionConBien(donante, Subcategoria.FIDEOS);
+    EntidadBeneficiaria entidadCoincidente = crearEntidadConNecesidad("Colegio Rural", "Pueyrredon 1234", "12345678", Subcategoria.FIDEOS, 10);
+    donacionRepository.guardar(donacionEnDeposito);
+    entidadRepository.guardar(entidadCoincidente);
+    controller.procesarDonacionesEnDeposito();
+
+    Context ctx = mock(Context.class, RETURNS_DEEP_STUBS);
+    when(ctx.pathParam("id")).thenReturn(String.valueOf(donacionEnDeposito.getId()));
+    when(ctx.formParamAsClass("entidad", Long.class).get()).thenReturn(entidadCoincidente.getId());
+
+    controller.confirmarDestino(ctx);
+
+    assertEquals(EstadoDonacion.ASIGNADA, donacionEnDeposito.getEstado());
+    assertEquals(entidadCoincidente.getId(), donacionEnDeposito.getEntidadBeneficiaria().getId());
+    verify(notificador).donacionAsignada(donacionEnDeposito);
+    verify(ctx).sessionAttribute("aviso", "Se confirmó el destino de la donación #" + donacionEnDeposito.getId() + ".");
+    verify(ctx).redirect("/admin/asignaciones");
+  }
 }
