@@ -26,7 +26,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import io.javalin.http.ConflictResponse;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -264,7 +264,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
   }
 
   @Test
-  void asignarDonacion_lanzaExcepcionCuandoNoExisteSugerenciaParaLaDonacion() {
+  void asignarDonacion_devuelveConflictoCuandoNoExisteLaSugerencia() {
     PersonaHumana donante = crearDonanteHumanoSimple("Lucia", "Fernandez");
     Donacion donacionEnDeposito = crearDonacionConBien(donante, Subcategoria.FIDEOS);
 
@@ -274,7 +274,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     when(ctx.pathParam("id")).thenReturn(String.valueOf(donacionEnDeposito.getId()));
     when(ctx.bodyAsClass(AsignacionRequestDTO.class)).thenReturn(new AsignacionRequestDTO(1L, "Entidad sin sugerencia"));
 
-    assertThrows(NoSuchElementException.class, () -> controller.asignarDonacion(ctx));
+    assertThrows(ConflictResponse.class, () -> controller.asignarDonacion(ctx));
   }
 
   @Test

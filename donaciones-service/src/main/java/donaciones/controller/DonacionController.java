@@ -23,10 +23,12 @@ import donaciones.dto.RegistroCambioEstadoDTO;
 import donaciones.grpc.LogisticaGrpcClient;
 import donaciones.repository.DonacionRepository;
 import donaciones.repository.PersonasAdministradorasRepository;
+import donaciones.repository.SugerenciaAsignacionRepository;
 import donaciones.web.DatosMock;
 import donaciones.web.SesionUsuario;
 import donaciones.db.TransaccionPorRequest;
 import donaciones.storage.FotosRecepcion;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
@@ -51,6 +53,7 @@ public class DonacionController {
   private static final String PREFIJO_FOTO_BLOB = "blob:";
 
   private final DonacionRepository donacionesRepository;
+  private final SugerenciaAsignacionRepository sugerenciasRepository = new SugerenciaAsignacionRepository();
   private final RepositorioPersonas personasRepository;
   private final PersonasAdministradorasRepository administradorasRepository;
   private final Notificador notificador;
@@ -568,9 +571,13 @@ public class DonacionController {
   }
 
   public void marcarVencida(Context ctx) {
-    Donacion donacion = donacionesRepository.buscarPorId(Long.parseLong(ctx.pathParam("id")))
+    Donacion donacion = donacionesRepository.bloquearPorId(Long.parseLong(ctx.pathParam("id")))
         .orElseThrow(NotFoundResponse::new);
+    if (donacion.getEstado() != EstadoDonacion.EN_DEPOSITO && donacion.getEstado() != EstadoDonacion.VENCIDA) {
+      throw new ConflictResponse("Solo se pueden marcar como vencidas las donaciones en depósito.");
+    }
     donacion.cambiarEstado(EstadoDonacion.VENCIDA, null);
+    sugerenciasRepository.eliminarPorDonacion(donacion.getId());
     ctx.sessionAttribute("aviso", "La donación #" + donacion.getId() + " (" + donacion.getBien().getSubcategoria().nombre()
         + " · " + donacion.getBien().getCantidad() + " " + donacion.getBien().getUnidad() + ") se marcó como vencida.");
     ctx.redirect("/admin/donaciones");

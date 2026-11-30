@@ -8,6 +8,7 @@ import io.github.flbulgarelli.jpa.extras.simple.WithSimplePersistenceUnit;
 
 import java.util.List;
 import java.util.Optional;
+import javax.persistence.LockModeType;
 
 public class DonacionRepository implements WithSimplePersistenceUnit {
   public void guardar(Donacion donacion) {
@@ -42,6 +43,11 @@ public class DonacionRepository implements WithSimplePersistenceUnit {
   public Optional<Donacion> buscarPorIdParaActualizar(Long id) {
     TransaccionPorRequest.iniciarSiEsNecesario();
     return Optional.ofNullable(find(Donacion.class, id));
+  }
+
+  public Optional<Donacion> bloquearPorId(Long id) {
+    TransaccionPorRequest.iniciarSiEsNecesario();
+    return Optional.ofNullable(entityManager().find(Donacion.class, id, LockModeType.PESSIMISTIC_WRITE));
   }
 
   public void borrarPorId(Long id) {

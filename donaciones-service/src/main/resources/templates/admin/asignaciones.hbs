@@ -9,6 +9,8 @@
         </form>
     </div>
 
+    {{#if error}}<p class="error-form" role="alert">{{error}}</p>{{/if}}
+
     {{#if sugerencias}}
         <div class="tbl">
             <table>

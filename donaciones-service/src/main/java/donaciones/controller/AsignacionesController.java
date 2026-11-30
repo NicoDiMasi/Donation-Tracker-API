@@ -15,6 +15,7 @@ import donaciones.grpc.LogisticaGrpcClient;
 import donaciones.repository.DonacionRepository;
 import donaciones.repository.EntidadBeneficiariaRepository;
 import donaciones.repository.SugerenciaAsignacionRepository;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
@@ -116,7 +117,7 @@ public class AsignacionesController {
   }
 
   public void getSugerencias(Context ctx) {
-    ctx.json(sugerenciaRepository.obtenerTodas());
+    ctx.json(sugerenciaRepository.obtenerPendientes());
   }
 
   public void getCoincidencias(Context ctx) {
@@ -146,7 +147,13 @@ public class AsignacionesController {
 
   // Compartido entre PATCH /api/sugerencias/{id}/asignaciones y el form de /admin/asignaciones/{id}
   private void asignar(Long idSugerencia, Long idEntidad, String nombreEntidad, Context ctx) {
-    SugerenciaAsignacion sugerencia = this.sugerenciaRepository.buscarPorIDParaActualizar(idSugerencia).orElseThrow();
+    Donacion donacion = donacionRepository.bloquearPorId(idSugerencia)
+        .orElseThrow(() -> new NotFoundResponse("No existe la donación"));
+    if (donacion.getEstado() != EstadoDonacion.EN_DEPOSITO) {
+      throw new ConflictResponse("La donación ya no está disponible para asignar.");
+    }
+    SugerenciaAsignacion sugerencia = sugerenciaRepository.buscarPorID(idSugerencia)
+        .orElseThrow(() -> new ConflictResponse("La sugerencia ya no está disponible. Volvé a elegir el destino."));
 
     if (!sugerencia.incluyeEntidad(idEntidad)) {
       throw new IllegalArgumentException("La entidad seleccionada no aparece en ninguna de las listas generadas por los algoritmos");
@@ -154,12 +161,9 @@ public class AsignacionesController {
 
     EntidadBeneficiaria entidad = this.entidadRepository.buscarPorIdParaActualizar(idEntidad)
         .orElseThrow(() -> new IllegalArgumentException("No existe la entidad especificada"));
-    Donacion donacion = donacionRepository.buscarPorIdParaActualizar(sugerencia.getId())
-        .orElseThrow(() -> new IllegalArgumentException("No existe la donación"));
-
     confirmarAsignacion(donacion, entidad, nombreEntidad, ctx);
 
-    this.sugerenciaRepository.eliminar(sugerencia);
+    this.sugerenciaRepository.eliminarPorDonacion(donacion.getId());
 
   }
 
@@ -228,7 +232,7 @@ public class AsignacionesController {
     // La fecha de la última ejecución es la de la sugerencia más nueva
     LocalDateTime ultimaEjecucion = sugerenciaRepository.fechaUltimaEjecucion();
     model.put("ultimaEjecucion", ultimaEjecucion == null ? "-" : ultimaEjecucion.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")));
-    model.put("sugerencias", sugerenciaRepository.obtenerTodas().stream()
+    model.put("sugerencias", sugerenciaRepository.obtenerPendientes().stream()
         .map(AsignacionesController::sugerenciaParaVista)
         .toList());
     return model;
@@ -242,7 +246,9 @@ public class AsignacionesController {
     model.put("rol", "admin");
     model.put("seccion", "asignaciones");
 
-    SugerenciaAsignacion sugerencia = sugerenciaRepository.buscarPorID(Long.valueOf(id)).orElseThrow(NotFoundResponse::new);
+    SugerenciaAsignacion sugerencia = sugerenciaRepository.buscarPorID(Long.valueOf(id))
+        .filter(s -> s.getDonacion().getEstado() == EstadoDonacion.EN_DEPOSITO)
+        .orElseThrow(NotFoundResponse::new);
     model.put("donacion", sugerenciaParaVista(sugerencia));
     Map<String, List<EntidadBeneficiaria>> rankings = sugerencia.getEntidadesPorAlgoritmo();
     model.put("algoritmos", rankings.entrySet().stream()
@@ -300,8 +306,14 @@ public class AsignacionesController {
   }
 
   public void confirmarDestino(Context ctx) {
-    // Lo mismo que PATCH /api/sugerencias/{id}/asignaciones
-    asignar(Long.valueOf(ctx.pathParam("id")), ctx.formParamAsClass("entidad", Long.class).get(), null, ctx);
+    try {
+      asignar(Long.valueOf(ctx.pathParam("id")), ctx.formParamAsClass("entidad", Long.class).get(), null, ctx);
+    } catch (ConflictResponse e) {
+      var modelo = asignaciones(ctx);
+      modelo.put("error", e.getMessage());
+      ctx.status(HttpStatus.CONFLICT).render("admin/asignaciones", modelo);
+      return;
+    }
     ctx.sessionAttribute("aviso", "Se confirmó el destino de la donación #" + ctx.pathParam("id") + ".");
     ctx.redirect("/admin/asignaciones");
   }

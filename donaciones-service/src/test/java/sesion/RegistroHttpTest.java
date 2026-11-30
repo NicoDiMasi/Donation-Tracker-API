@@ -1,5 +1,6 @@
 package sesion;
 
+import donaciones.controller.AsignacionesController;
 import donaciones.controller.SesionController;
 import donaciones.controller.DonacionController;
 import donaciones.controller.EntidadesBeneficiariasController;
@@ -7,6 +8,7 @@ import donaciones.controller.NotificacionesController;
 import donaciones.controller.PublicoController;
 import donaciones.db.TransaccionPorRequest;
 import donaciones.domain.*;
+import donaciones.domain.algoritmos.SugerenciaAsignacion;
 import donaciones.domain.donante.*;
 import donaciones.domain.notificacion.Notificacion;
 import donaciones.domain.notificacion.ContactoPorEmail;
@@ -17,6 +19,7 @@ import donaciones.repository.DonacionRepository;
 import donaciones.repository.EntidadBeneficiariaRepository;
 import donaciones.repository.NotificacionRepository;
 import donaciones.repository.PersonasAdministradorasRepository;
+import donaciones.repository.SugerenciaAsignacionRepository;
 import donaciones.repository.UsuarioRepository;
 import donaciones.web.Router;
 import donaciones.web.SesionUsuario;
@@ -86,7 +89,8 @@ class RegistroHttpTest {
         new Router(new DonacionController(new DonacionRepository(), new RepositorioPersonas(), null, null, logistica, fotos),
                 org.mockito.Mockito.mock(donaciones.controller.DonanteController.class),
                 new EntidadesBeneficiariasController(new EntidadBeneficiariaRepository()),
-                org.mockito.Mockito.mock(donaciones.controller.AsignacionesController.class),
+                new AsignacionesController(new DonacionRepository(), new EntidadBeneficiariaRepository(),
+                        new SugerenciaAsignacionRepository(), logistica, null, null),
                 new donaciones.controller.CamionesController(null, new DonacionRepository(), null),
                 new NotificacionesController(new NotificacionRepository()), new PublicoController(), controller).configure(app);
         app.start(0);
@@ -233,6 +237,54 @@ class RegistroHttpTest {
                 Map.entry("documento", "12345678"), Map.entry("tipoDoc", "DNI"), Map.entry("genero", "NO_BINARIO"),
                 Map.entry("medio", "EMAIL"), Map.entry("razonSocial", "Asociación"), Map.entry("tipoJuridica", "ONG"),
                 Map.entry("direccion", "Calle 123")));
+    }
+
+    @Test
+    void marcarVencidaBloqueaUnaSugerenciaQueLaAdministradoraYaTeniaAbierta() throws Exception {
+        var datosDonante = formulario("HUMANA");
+        assertRegistroExitoso(post("/usuarios", datosDonante));
+        String emailAdmin = UUID.randomUUID() + "@admin.example.org";
+        var contactoAdmin = new ContactoPorEmail(emailAdmin);
+        var donaciones = new DonacionRepository();
+        var sugerencias = new SugerenciaAsignacionRepository();
+        long[] ids = usuarios.withTransaction(() -> {
+            new PersonasAdministradorasRepository().guardar(
+                    new PersonaAdministradora("Admin de prueba", List.of(contactoAdmin), contactoAdmin,
+                            new Usuario(emailAdmin, "clave-segura", Rol.ADMINISTRADORA)));
+            var usuario = usuarios.buscarPorNombreUsuario(datosDonante.get("email")).orElseThrow();
+            var donante = new RepositorioPersonas().buscarPorUsuario(usuario.getId()).orElseThrow();
+            var entidad = new EntidadBeneficiaria("Escuela de prueba", "Calle 123", null, List.of());
+            new EntidadBeneficiariaRepository().guardar(entidad);
+            var bien = new Bien(Subcategoria.LECHE, 3, "litros", null, null, null,
+                    java.time.LocalDate.now().minusDays(1));
+            var donacion = new Donacion(donante, bien);
+            donaciones.guardar(donacion);
+            sugerencias.guardar(new SugerenciaAsignacion(donacion.getId(), donacion, List.of(entidad),
+                    Map.of("Compatibilidad", List.of(entidad))));
+            return new long[] {donacion.getId(), entidad.getId()};
+        });
+        usuarios.perThreadEntityManagerAccess().dispose();
+
+        assertEquals(303, post("/login", Map.of("usuario", emailAdmin, "password", "clave-segura")).statusCode());
+        String rutaAsignacion = "/admin/asignaciones/" + ids[0];
+        assertEquals(200, get(rutaAsignacion).statusCode());
+        assertEquals(302, post("/admin/donaciones/" + ids[0] + "/vencida", Map.of()).statusCode());
+        assertEquals(404, get(rutaAsignacion).statusCode());
+        var respuesta = post(rutaAsignacion, Map.of("entidad", Long.toString(ids[1])));
+        assertEquals(409, respuesta.statusCode());
+        assertTrue(respuesta.body().contains("La donación ya no está disponible para asignar."));
+        assertFalse(respuesta.body().contains("href=\"" + rutaAsignacion + "\""));
+
+        var respuestaApi = cliente.send(HttpRequest.newBuilder(uri("/api/sugerencias/" + ids[0] + "/asignaciones"))
+                .header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"idEntidad\":" + ids[1] + "}")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(409, respuestaApi.statusCode());
+        assertEquals(EstadoDonacion.VENCIDA, donaciones.buscarPorId(ids[0]).orElseThrow().getEstado());
+        assertTrue(sugerencias.buscarPorID(ids[0]).isEmpty());
+        usuarios.perThreadEntityManagerAccess().dispose();
+        org.mockito.Mockito.verify(logistica, org.mockito.Mockito.never()).trazarRuta(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
