@@ -454,7 +454,11 @@ public class DonacionController {
     String busqueda = Objects.requireNonNullElse(ctx.queryParam("donante"), "").strip();
     model.put("busqueda", busqueda);
     if (!busqueda.isEmpty()) {
-      model.put("resultados", personasRepository.buscarPorNombreDocumentoOEmail(busqueda));
+      List<Persona> resultados = personasRepository.buscarPorNombreDocumentoOEmail(busqueda);
+      model.put("resultados", resultados);
+      if (resultados.size() == RepositorioPersonas.LIMITE_BUSQUEDA_DONANTES) {
+        model.put("limiteResultados", resultados.size());
+      }
     }
     String elegido = ctx.queryParam("elegido");
     if (elegido != null) {

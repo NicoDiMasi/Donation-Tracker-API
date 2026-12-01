@@ -17,6 +17,9 @@
                 <span><strong>{{donante.nombre}}</strong> · {{donante.documento}} · {{donante.email}}</span>
             </div>
         {{else if resultados}}
+            {{#if limiteResultados}}
+                <p class="aviso" role="status">Se muestran {{limiteResultados}} donantes. Si no encontrás a quien buscás, especificá aún más el nombre, correo o documento.</p>
+            {{/if}}
             {{!-- Un recuadro por resultado en vez de una tabla, para que el botón Elegir se vea en el celular --}}
             {{#each resultados}}
                 <div class="encontrado">

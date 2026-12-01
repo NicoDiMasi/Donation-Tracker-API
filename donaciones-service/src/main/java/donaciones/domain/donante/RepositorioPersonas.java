@@ -9,6 +9,8 @@ import java.util.Optional;
 
 /** Repositorio JPA de personas. */
 public class RepositorioPersonas implements WithSimplePersistenceUnit {
+    public static final int LIMITE_BUSQUEDA_DONANTES = 100;
+
     public Optional<Persona> buscarPorUsuario(Long usuarioId) {
         TransaccionPorRequest.iniciarSiEsNecesario();
         return createQuery("from Persona p where p.usuario.id = :usuarioId", Persona.class)
@@ -84,7 +86,7 @@ public class RepositorioPersonas implements WithSimplePersistenceUnit {
                 + "order by p.nombre, p.id", Persona.class)
             .setParameter("texto", "%" + texto.toLowerCase() + "%")
             .setParameter("documento", "%" + texto.replace(".", "") + "%")
-            .setMaxResults(100)
+            .setMaxResults(LIMITE_BUSQUEDA_DONANTES)
             .getResultList();
     }
 }
