@@ -65,6 +65,19 @@ public class CamionTest {
   }
 
   @Test
+  void aceptaCapacidadesMinimasYRechazaValoresInferiores() {
+    Camion minimo = new Camion("XY987ZW", 10, 2, 500);
+    assertThrows(IllegalArgumentException.class, () -> new Camion("XY987ZW", 9.9, 2, 500));
+    assertThrows(IllegalArgumentException.class, () -> new Camion("XY987ZW", 10, 1.9, 500));
+    assertThrows(IllegalArgumentException.class, () -> new Camion("XY987ZW", 10, 2, 499));
+    assertThrows(IllegalArgumentException.class, () -> minimo.actualizarDatos("AB123CD", 12, 2.5, 499));
+    assertEquals("XY987ZW", minimo.getPatente());
+    assertEquals(10, minimo.getVolumen());
+    assertEquals(2, minimo.getAltura());
+    assertEquals(500, minimo.getCargaMax());
+  }
+
+  @Test
   void unCamionNuevoArrancaDisponibleSinLocalizacionYDetenido() {
     assertEquals(true, camion.estaDisponible());
     assertNull(camion.getLocalizacion());

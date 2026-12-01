@@ -59,10 +59,7 @@ public class Camion {
                 @JsonProperty("volumen") double volumen,
                 @JsonProperty("altura") double altura,
                 @JsonProperty("cargaMax") double cargaMax) {
-    this.patente = patente;
-    this.volumen = volumen;
-    this.altura = altura;
-    this.cargaMax = cargaMax;
+    actualizarDatos(patente, volumen, altura, cargaMax);
     this.estado = EstadoCamion.DISPONIBLE;
   }
 
@@ -88,6 +85,15 @@ public class Camion {
                               double nuevoVolumen,
                               double nuevaAltura,
                               double nuevaCargaMax) {
+    if (!Double.isFinite(nuevoVolumen) || nuevoVolumen < 10) {
+      throw new IllegalArgumentException("El volumen debe ser de al menos 10 m³");
+    }
+    if (!Double.isFinite(nuevaAltura) || nuevaAltura < 2) {
+      throw new IllegalArgumentException("La altura debe ser de al menos 2 m");
+    }
+    if (!Double.isFinite(nuevaCargaMax) || nuevaCargaMax < 500) {
+      throw new IllegalArgumentException("La carga máxima debe ser de al menos 500 kg");
+    }
     this.patente = nuevaPatente;
     this.volumen = nuevoVolumen;
     this.altura = nuevaAltura;

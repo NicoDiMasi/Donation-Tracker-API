@@ -212,12 +212,7 @@ public class Seed implements WithSimplePersistenceUnit {
     fideosEntregados.cambiarEstado(EstadoDonacion.ENTREGADA, null);
     persist(fideosEntregados);
 
-    Donacion lecheFallida = new Donacion(juan, new Bien(Subcategoria.LECHE, 24, "litros", "Leche entera", null, null, hoy.plusDays(20)));
-    lecheFallida.asignarA(comedor);
-    lecheFallida.cambiarEstado(EstadoDonacion.LISTA_PARA_ENTREGAR, null);
-    lecheFallida.cambiarEstado(EstadoDonacion.EN_TRASLADO, null);
-    lecheFallida.cambiarEstado(EstadoDonacion.ENTREGA_FALLIDA, "Tocamos timbre pero nadie respondió");
-    persist(lecheFallida);
+    persist(new Donacion(juan, new Bien(Subcategoria.LECHE, 24, "litros", "Leche entera", null, null, hoy.plusDays(20))));
 
     Donacion lecheVencida = new Donacion(juan, new Bien(Subcategoria.LECHE, 12, "litros", "Leche chocolatada", null, null, hoy.minusDays(2)));
     lecheVencida.cambiarEstado(EstadoDonacion.VENCIDA, null);
@@ -228,7 +223,6 @@ public class Seed implements WithSimplePersistenceUnit {
     String urlPublica = Objects.requireNonNullElse(System.getenv("DONACIONES_URL_PUBLICA"), "http://localhost:8081");
     String sillasDeAna = "Donación: 6 unidades de Sillas (Sillas de madera)\nDonada por: Ana\nPara: Escuela Rural N°10\nDirección: Ruta 5 km 32, San Andrés de Giles";
     String fideosDeAna = "Donación: 40 kg de Fideos (Fideos spaghetti)\nDonada por: Ana\nPara: Comedor Escobar Sonrisas\nDirección: Av. Tapia de Cruz 1200, Escobar";
-    String lecheDeJuan = "Donación: 24 litros de Leche (Leche entera)\nDonada por: Juan\nPara: Comedor Escobar Sonrisas\nDirección: Av. Tapia de Cruz 1200, Escobar";
     String mesaDeArcos = "Donación: 1 unidades de Mesas (Mesa de madera)\nDonada por: Arcos Plateados S.A.\nPara: Escuela Rural N°10\nDirección: Ruta 5 km 32, San Andrés de Giles";
     String bancosDeArcos = "Donación: 10 unidades de Bancos (Bancos escolares)\nDonada por: Arcos Plateados S.A.\nPara: Escuela Rural N°10\nDirección: Ruta 5 km 32, San Andrés de Giles";
 
@@ -240,13 +234,6 @@ public class Seed implements WithSimplePersistenceUnit {
         + "\nComprobante: ENT-1, 22/11/2026 15:40, AB123CD\n\n¡Gracias por hacer posible esta ayuda!" + firma));
     persist(new Notificacion(ana, "Hola, Ana:\n\n¡La donación está en camino!\n\n" + sillasDeAna
         + "\n\nSeguí el recorrido del camión en tiempo real:\n" + urlPublica + "/donante/seguimiento" + firma));
-
-    Notificacion lecheAsignadaJuan = new Notificacion(juan, "Hola, Juan:\n\n¡Tu donación ya tiene destino!\n\n" + lecheDeJuan
-        + "\n\nTe vamos a avisar cuando el camión salga a entregarla." + firma);
-    lecheAsignadaJuan.marcarComoLeida();
-    persist(lecheAsignadaJuan);
-    persist(new Notificacion(juan, "Hola, Juan:\n\nNo pudimos completar una entrega.\n\n" + lecheDeJuan
-        + "\nMotivo: Tocamos timbre pero nadie respondió\n\nLa donación vuelve al depósito para volver a entregarla." + firma));
 
     Notificacion mesaAsignadaArcos = new Notificacion(arcos, "Hola, Arcos Plateados S.A.:\n\n¡Tu donación ya tiene destino!\n\n" + mesaDeArcos
         + "\n\nTe vamos a avisar cuando el camión salga a entregarla." + firma);
@@ -276,8 +263,6 @@ public class Seed implements WithSimplePersistenceUnit {
         + "\nMotivo: No había nadie para recibirla\n\nLa donación vuelve al depósito para volver a entregarla." + firma);
     sillasFallidaLaura.marcarComoLeida();
     persist(sillasFallidaLaura);
-    persist(new Notificacion(laura, "Hola, Laura Méndez:\n\nNo pudimos completar una entrega.\n\n" + lecheDeJuan
-        + "\nMotivo: Tocamos timbre pero nadie respondió\n\nLa donación vuelve al depósito para volver a entregarla." + firma));
 
     // Entidades y entregas del mapa público de Donaciones entregadas (DatosMock.donacionesEntregadas).
     // Van al final para no cambiar los ids de las donaciones 8 y 9 que usa el seed de logística
