@@ -275,10 +275,10 @@ public class AsignacionesController {
   // Cuánto le falta a la entidad de esa subcategoría, ej. "Necesita 40 más esta semana"
   private static String necesidadPendiente(EntidadBeneficiaria entidad, Subcategoria subcategoria) {
     return entidad.getNecesidades().stream()
-        .filter(n -> n.getCantidadesRequeridas().containsKey(subcategoria))
+        .filter(n -> n.cantidadPendiente(subcategoria) > 0)
         .findFirst()
         .map(n -> {
-          int falta = n.getCantidadesRequeridas().get(subcategoria) - n.getCantidadesSuplidas().getOrDefault(subcategoria, 0);
+          int falta = n.cantidadPendiente(subcategoria);
           String detalle = "Necesita " + falta + " más";
           if (n.getPeriodo() == Periodo.SEMANAL) {
             detalle += " esta semana";

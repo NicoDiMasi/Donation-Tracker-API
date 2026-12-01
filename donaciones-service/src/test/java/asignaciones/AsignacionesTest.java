@@ -22,6 +22,19 @@ import static org.mockito.Mockito.when;
 
 public class AsignacionesTest {
   @Test
+  void compatibilidadExcluyeLaSubcategoriaYaCubiertaAunqueFalteOtra() {
+    Donacion fideos = crearDonacionDeFideos(crearDonanteHumanoSimple("Juan", "Pérez"));
+    EntidadBeneficiaria comedor = new EntidadBeneficiaria("Comedor", "Calle 1", "1111", List.of());
+    Necesidad necesidad = new Necesidad("Alimentos", false, null, null,
+        Map.of(Subcategoria.FIDEOS, 10, Subcategoria.ARROZ, 10));
+    comedor.registrarNecesidad(necesidad);
+    comedor.recibir(fideos.getBien());
+
+    assertFalse(necesidad.estaSatisfecha());
+    assertTrue(new CompatibilidadSemantica().sugerirEntidades(fideos, List.of(comedor)).isEmpty());
+  }
+
+  @Test
   void unOrganizadorConUnAlgoritmoDevuelveUnaSugerenciaSinCoincidencias() {
     PersonaHumana juan = crearDonanteHumanoSimple("Juan", "Perez");
     Donacion fideos = crearDonacionDeFideos(juan);

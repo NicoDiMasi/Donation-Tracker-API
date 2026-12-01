@@ -52,6 +52,22 @@ public class RepositorioPersonasTest implements SimplePersistenceTest {
     }
 
     @Test
+    void laBusquedaParcialDevuelveLosPrimeros100DonantesOrdenadosPorNombre() {
+        for (int i = 100; i >= 0; i--) {
+            var correo = new ContactoPorEmail("donante" + i + "@example.org");
+            repositorioPersonas.agregar(new PersonaHumana("Ana %03d".formatted(i), "Pérez",
+                30, TipoDoc.DNI, String.valueOf(10000000 + i), Genero.FEMENINO,
+                "Calle 123", List.of(correo), correo, null));
+        }
+
+        List<Persona> resultados = repositorioPersonas.buscarPorNombreDocumentoOEmail("A");
+
+        assertEquals(100, resultados.size());
+        assertEquals("Ana 000", resultados.get(0).getNombre());
+        assertEquals("Ana 099", resultados.get(99).getNombre());
+    }
+
+    @Test
     void sePuedeAgregarUnaPersonaJuridica() {
         // Arrange
         assertEquals(0, repositorioPersonas.obtenerTodas().size());

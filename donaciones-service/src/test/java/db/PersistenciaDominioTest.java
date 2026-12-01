@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.persistence.EntityManager;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -172,7 +173,8 @@ class PersistenciaDominioTest implements SimplePersistenceTest {
                 LocalDate.of(2026, 6, 1),
                 Periodo.MENSUAL,
                 Map.of(Subcategoria.ARROZ, 10, Subcategoria.FIDEOS, 20));
-        necesidad.registrarSuplido(new Bien(Subcategoria.ARROZ, 4, "kg", null, null, null, null));
+        necesidad.registrarSuplido(new Bien(Subcategoria.ARROZ, 4, "kg", null, null, null, null),
+                LocalDate.of(2026, 6, 10));
         EntidadBeneficiaria entidad = new EntidadBeneficiaria("Hogar", "Calle 2", "2222", List.of());
         entidad.registrarNecesidad(necesidad);
 
@@ -208,6 +210,35 @@ class PersistenciaDominioTest implements SimplePersistenceTest {
                 () -> assertTrue(recuperada.seRenueva()),
                 () -> assertFalse(recuperada.estaSatisfecha())
         );
+    }
+
+    @Test
+    void subatendidosCuentaPorFechaDeRecepcionYOmiteDonacionesEnCamino() {
+        var em = entityManager();
+        var donante = personaHumana("ranking@example.org");
+        var entidad = new EntidadBeneficiaria("Comedor", "Calle 2", "2222", List.of());
+        em.persist(donante);
+        em.persist(entidad);
+
+        LocalDateTime ahora = LocalDateTime.now();
+        for (var recepcion : List.of(ahora.minusDays(2), ahora.minusMonths(4))) {
+            var entregada = new Donacion(donante, new Bien(Subcategoria.ARROZ, 4, "kg", null, null, null, null));
+            entregada.asignarA(entidad);
+            entregada.cambiarEstado(EstadoDonacion.ENTREGADA, null);
+            var historial = entregada.getHistorialEstados();
+            historial.remove(historial.size() - 1);
+            historial.add(new RegistroCambioEstado(EstadoDonacion.EN_TRASLADO,
+                    EstadoDonacion.ENTREGADA, recepcion, null));
+            em.persist(entregada);
+        }
+        var enCamino = new Donacion(donante, new Bien(Subcategoria.ARROZ, 4, "kg", null, null, null, null));
+        enCamino.asignarA(entidad);
+        enCamino.cambiarEstado(EstadoDonacion.EN_TRASLADO, null);
+        em.persist(enCamino);
+        em.flush();
+        em.clear();
+
+        assertEquals(1, em.find(EntidadBeneficiaria.class, entidad.getId()).getDonacionesUltimoTrimestre());
     }
 
     @Test

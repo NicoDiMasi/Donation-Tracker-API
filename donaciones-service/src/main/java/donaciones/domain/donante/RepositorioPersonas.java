@@ -80,9 +80,11 @@ public class RepositorioPersonas implements WithSimplePersistenceUnit {
     public List<Persona> buscarPorNombreDocumentoOEmail(String texto) {
         return createQuery("select distinct p from Persona p left join p.contactos c "
                 + "where lower(p.nombre) like :texto or p.documento like :documento "
-                + "or (type(c) = ContactoPorEmail and lower(c.valor) like :texto)", Persona.class)
+                + "or (type(c) = ContactoPorEmail and lower(c.valor) like :texto) "
+                + "order by p.nombre, p.id", Persona.class)
             .setParameter("texto", "%" + texto.toLowerCase() + "%")
             .setParameter("documento", "%" + texto.replace(".", "") + "%")
+            .setMaxResults(100)
             .getResultList();
     }
 }

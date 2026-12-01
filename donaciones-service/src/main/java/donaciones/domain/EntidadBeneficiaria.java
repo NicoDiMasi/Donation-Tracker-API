@@ -5,7 +5,7 @@ import donaciones.domain.donante.Usuario;
 import donaciones.domain.notificacion.Contacto;
 import donaciones.domain.notificacion.Notificable;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import javax.persistence.*;
@@ -171,9 +171,12 @@ public class EntidadBeneficiaria implements Notificable {
     }
 
     public int getDonacionesUltimoTrimestre() {
-        LocalDate haceTresMeses = LocalDate.now().minusMonths(3);
+        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime haceTresMeses = ahora.minusMonths(3);
         long cantidad = this.donacionesRecibidas.stream()
-                .filter(donacion -> donacion.getFecha().isAfter(haceTresMeses))
+                .filter(donacion -> donacion.getHistorialEstados().stream()
+                        .anyMatch(cambio -> cambio.estadoNuevo() == EstadoDonacion.ENTREGADA
+                                && !cambio.fecha().isBefore(haceTresMeses) && !cambio.fecha().isAfter(ahora)))
                 .count();
         return (int) cantidad;
     }
@@ -203,7 +206,7 @@ public class EntidadBeneficiaria implements Notificable {
     // Lo entregado se suma a la primera necesidad sin cubrir de esa subcategoría
     public void recibir(Bien bien) {
         this.necesidades.stream()
-                .filter(necesidad -> necesidad.seSatisfaceCon(bien) && !necesidad.estaSatisfecha())
+                .filter(necesidad -> necesidad.seSatisfaceCon(bien))
                 .findFirst()
                 .ifPresent(necesidad -> necesidad.registrarSuplido(bien));
     }
