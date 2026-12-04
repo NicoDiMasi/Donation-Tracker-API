@@ -5,7 +5,6 @@ import io.javalin.http.Context;
 import logistica.domain.Camion;
 import logistica.domain.DonacionEncolada;
 import logistica.domain.Ruta;
-import logistica.grpc.DonacionesGrpcClient;
 import logistica.notificacion.NotificadorEntregas;
 import logistica.planificacion.ClientePlanificador;
 import logistica.repository.CamionesRepository;
@@ -87,6 +86,7 @@ public class PlanificadorControllerTest implements SimplePersistenceTest {
     controller.planificar(ctx);
 
     assertEquals(1, donacionesRepository.obtenerTodas().size());
+    verify(ctx).status(502);
   }
 
   @Test
@@ -138,6 +138,10 @@ public class PlanificadorControllerTest implements SimplePersistenceTest {
     assertEquals(1, guardadas.size());
     assertEquals("AB123CD", guardadas.get(0).getCamion().getPatente());
     assertEquals(1, guardadas.get(0).getEntregas().size());
+    verify(notificadorEntregas).avisarDonacionesListas(
+        guardadas.get(0).getEntregas().get(0).getListaDonaciones().stream()
+            .map(DonacionEncolada::getDonacionID).toList());
+    verify(notificadorEntregas, never()).avisarEnTraslado(anyList());
     verify(ctx).status(201);
   }
 

@@ -61,7 +61,7 @@ public class DonacionCambioDeEstadoTest {
 
         assertEquals(EstadoDonacion.ENTREGA_FALLIDA, donacion.getEstado());
 
-        RegistroCambioEstado<EstadoDonacion> ultimo = donacion.getHistorialEstados().get(2);
+        RegistroCambioEstado ultimo = donacion.getHistorialEstados().get(2);
         assertEquals(EstadoDonacion.ASIGNADA, ultimo.estadoAnterior());
         assertEquals(EstadoDonacion.ENTREGA_FALLIDA, ultimo.estadoNuevo());
         assertEquals("Tocamos timbre pero nadie respondió", ultimo.justificacion());
@@ -77,5 +77,27 @@ public class DonacionCambioDeEstadoTest {
         assertEquals(EstadoDonacion.ASIGNADA, donacion.getHistorialEstados().get(1).estadoNuevo());
         assertEquals(EstadoDonacion.EN_TRASLADO, donacion.getHistorialEstados().get(2).estadoNuevo());
         assertEquals(EstadoDonacion.ENTREGADA, donacion.getHistorialEstados().get(3).estadoNuevo());
+    }
+
+    @Test
+    void laEntregaFallidaReingresadaVuelveAEnDepositoYSePuedeReasignarAOtraEntidad() {
+        EntidadBeneficiaria otra = mock(EntidadBeneficiaria.class);
+        donacion.asignarA(entidad);
+        donacion.cambiarEstado(EstadoDonacion.ENTREGA_FALLIDA, "Tocamos timbre pero nadie respondió");
+
+        donacion.cambiarEstado(EstadoDonacion.EN_DEPOSITO, null);
+
+        assertEquals(EstadoDonacion.EN_DEPOSITO, donacion.getEstado());
+        // la entidad que no la recibió la sigue viendo hasta que se reasigne
+        assertEquals(entidad, donacion.getEntidadBeneficiaria());
+        RegistroCambioEstado reingreso = donacion.getHistorialEstados().get(3);
+        assertEquals(EstadoDonacion.ENTREGA_FALLIDA, reingreso.estadoAnterior());
+        assertEquals(EstadoDonacion.EN_DEPOSITO, reingreso.estadoNuevo());
+
+        donacion.asignarA(otra);
+
+        assertEquals(EstadoDonacion.ASIGNADA, donacion.getEstado());
+        assertEquals(otra, donacion.getEntidadBeneficiaria());
+        assertEquals(5, donacion.getHistorialEstados().size());
     }
 }

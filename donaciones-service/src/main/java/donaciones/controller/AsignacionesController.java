@@ -3,6 +3,8 @@ package donaciones.controller;
 import donaciones.domain.Donacion;
 import donaciones.domain.EstadoDonacion;
 import donaciones.domain.EntidadBeneficiaria;
+import donaciones.domain.Periodo;
+import donaciones.domain.Subcategoria;
 import donaciones.domain.algoritmos.OrganizadorAsignaciones;
 import donaciones.domain.algoritmos.SugerenciaAsignacion;
 import donaciones.db.TransaccionPorRequest;
@@ -13,7 +15,7 @@ import donaciones.grpc.LogisticaGrpcClient;
 import donaciones.repository.DonacionRepository;
 import donaciones.repository.EntidadBeneficiariaRepository;
 import donaciones.repository.SugerenciaAsignacionRepository;
-import donaciones.web.DatosMock;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
@@ -21,11 +23,14 @@ import logistica.grpc.TrazarRutaResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 public class AsignacionesController {
   private static final Logger logger = LoggerFactory.getLogger(AsignacionesController.class);
@@ -68,8 +73,8 @@ public class AsignacionesController {
     return sugerenciasGeneradas;
   }
 
-  public List<SugerenciaAsignacion> procesarDonacionesEnDepositoEnLotes(int tamañoLote) {
-    if (tamañoLote < 1) {
+  public List<SugerenciaAsignacion> procesarDonacionesEnDepositoEnLotes(int tamanioLote) {
+    if (tamanioLote < 1) {
       throw new IllegalArgumentException("El tamaño del lote debe ser positivo");
     }
 
@@ -80,8 +85,8 @@ public class AsignacionesController {
     transaccion.perThreadEntityManagerAccess().dispose();
 
     List<SugerenciaAsignacion> sugerenciasGeneradas = new ArrayList<>();
-    for (int inicio = 0; inicio < idsDonaciones.size(); inicio += tamañoLote) {
-      List<Long> idsLote = idsDonaciones.subList(inicio, Math.min(inicio + tamañoLote, idsDonaciones.size()));
+    for (int inicio = 0; inicio < idsDonaciones.size(); inicio += tamanioLote) {
+      List<Long> idsLote = idsDonaciones.subList(inicio, Math.min(inicio + tamanioLote, idsDonaciones.size()));
       try {
         List<EntidadBeneficiaria> entidadesConNecesidadesActivas = entidadRepository.obtenerTodas().stream()
             .filter(entidad -> entidad.getNecesidades() != null && !entidad.getNecesidades().isEmpty())
@@ -112,7 +117,7 @@ public class AsignacionesController {
   }
 
   public void getSugerencias(Context ctx) {
-    ctx.json(sugerenciaRepository.obtenerTodas());
+    ctx.json(sugerenciaRepository.obtenerPendientes());
   }
 
   public void getCoincidencias(Context ctx) {
@@ -142,7 +147,13 @@ public class AsignacionesController {
 
   // Compartido entre PATCH /api/sugerencias/{id}/asignaciones y el form de /admin/asignaciones/{id}
   private void asignar(Long idSugerencia, Long idEntidad, String nombreEntidad, Context ctx) {
-    SugerenciaAsignacion sugerencia = this.sugerenciaRepository.buscarPorIDParaActualizar(idSugerencia).orElseThrow();
+    Donacion donacion = donacionRepository.bloquearPorId(idSugerencia)
+        .orElseThrow(() -> new NotFoundResponse("No existe la donación"));
+    if (donacion.getEstado() != EstadoDonacion.EN_DEPOSITO) {
+      throw new ConflictResponse("La donación ya no está disponible para asignar.");
+    }
+    SugerenciaAsignacion sugerencia = sugerenciaRepository.buscarPorID(idSugerencia)
+        .orElseThrow(() -> new ConflictResponse("La sugerencia ya no está disponible. Volvé a elegir el destino."));
 
     if (!sugerencia.incluyeEntidad(idEntidad)) {
       throw new IllegalArgumentException("La entidad seleccionada no aparece en ninguna de las listas generadas por los algoritmos");
@@ -150,14 +161,10 @@ public class AsignacionesController {
 
     EntidadBeneficiaria entidad = this.entidadRepository.buscarPorIdParaActualizar(idEntidad)
         .orElseThrow(() -> new IllegalArgumentException("No existe la entidad especificada"));
-    Donacion donacion = donacionRepository.buscarPorIdParaActualizar(sugerencia.getId())
-        .orElseThrow(() -> new IllegalArgumentException("No existe la donación"));
-
     confirmarAsignacion(donacion, entidad, nombreEntidad, ctx);
 
-    this.sugerenciaRepository.eliminar(sugerencia);
+    this.sugerenciaRepository.eliminarPorDonacion(donacion.getId());
 
-    // TODO: Pegarle al endpoint de logistica para que guarde la donacion para futura entrega
   }
 
   /** Orquestación de caso de uso: repositorios, integración externa y respuesta HTTP pertenecen al controller MVC. */
@@ -199,16 +206,9 @@ public class AsignacionesController {
 
   private void enviarAsignacionALogistica(DonacionLogisticaDTO dto) {
     try {
-      // Origen predetermindo.
-      String origen = "DEPOSITO_CENTRAL";
-
-      TrazarRutaResponse response = logisticaGrpcClient.trazarRuta(
-          String.valueOf(dto.donacionID()),
-          origen,
-          dto.destino()
-      );
+      TrazarRutaResponse response = logisticaGrpcClient.trazarRuta(dto, "DEPOSITO_CENTRAL");
       if (!response.getExito()) {
-        throw new IllegalStateException("Error reportado por gRPC");
+        throw new IllegalStateException(response.getMensaje());
       }
     } catch (Exception e) {
       throw new IllegalStateException("No se pudo informar la asignación a logística vía gRPC", e);
@@ -229,12 +229,12 @@ public class AsignacionesController {
     model.put("titulo", "Asignaciones pendientes");
     model.put("rol", "admin");
     model.put("seccion", "asignaciones");
-    model.put("ultimaEjecucion", "hoy 03:00");   // MOCK
-    // List<SugerenciaAsignacion> sugerencias = sugerenciaRepository.obtenerTodas();
-    model.put("sugerencias", DatosMock.sugerencias());   // MOCK
-    // Después de ejecutar los algoritmos se vuelve con ?ejecutado, y después de confirmar un destino con ?asignada={id}
-    model.put("ejecutado", ctx.queryParam("ejecutado") != null);
-    model.put("asignada", ctx.queryParam("asignada"));
+    // La fecha de la última ejecución es la de la sugerencia más nueva
+    LocalDateTime ultimaEjecucion = sugerenciaRepository.fechaUltimaEjecucion();
+    model.put("ultimaEjecucion", ultimaEjecucion == null ? "-" : ultimaEjecucion.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")));
+    model.put("sugerencias", sugerenciaRepository.obtenerPendientes().stream()
+        .map(AsignacionesController::sugerenciaParaVista)
+        .toList());
     return model;
   }
 
@@ -246,26 +246,83 @@ public class AsignacionesController {
     model.put("rol", "admin");
     model.put("seccion", "asignaciones");
 
-    // SugerenciaAsignacion sugerencia = sugerenciaRepository.buscarPorID(Long.valueOf(id)).orElseThrow(NotFoundResponse::new);
-    model.put("donacion", DatosMock.sugerencias().stream()
-        .filter(s -> s.get("id").equals(id))
-        .findFirst()
-        .orElseThrow(NotFoundResponse::new));   // MOCK
-    // sugerencia.getEntidadesPorAlgoritmo() y sugerencia.getCoincidencias()
-    model.putAll(DatosMock.rankingsDeSugerencia(id));   // MOCK
+    SugerenciaAsignacion sugerencia = sugerenciaRepository.buscarPorID(Long.valueOf(id))
+        .filter(s -> s.getDonacion().getEstado() == EstadoDonacion.EN_DEPOSITO)
+        .orElseThrow(NotFoundResponse::new);
+    model.put("donacion", sugerenciaParaVista(sugerencia));
+    Map<String, List<EntidadBeneficiaria>> rankings = sugerencia.getEntidadesPorAlgoritmo();
+    model.put("algoritmos", rankings.entrySet().stream()
+        .map(ranking -> Map.of(
+            "nombre", ranking.getKey(),
+            "entidades", ranking.getValue().stream()
+                .map(e -> Map.of("id", e.getId().toString(), "nombre", e.getRazonSocial()))
+                .toList()))
+        .toList());
+    Subcategoria subcategoria = sugerencia.getDonacion().getBien().getSubcategoria();
+    model.put("coincidencias", sugerencia.getCoincidencias().stream()
+        .map(e -> Map.of(
+            "id", e.getId().toString(),
+            "nombre", e.getRazonSocial(),
+            "detalle", necesidadPendiente(e, subcategoria),
+            // En qué puesto la puso cada algoritmo
+            "posiciones", rankings.entrySet().stream()
+                .map(ranking -> ranking.getKey() + " #" + (ranking.getValue().indexOf(e) + 1))
+                .collect(Collectors.joining(" · "))))
+        .toList());
     return model;
   }
 
+  // Cuánto le falta a la entidad de esa subcategoría, ej. "Necesita 40 más esta semana"
+  private static String necesidadPendiente(EntidadBeneficiaria entidad, Subcategoria subcategoria) {
+    return entidad.getNecesidades().stream()
+        .filter(n -> n.cantidadPendiente(subcategoria) > 0)
+        .findFirst()
+        .map(n -> {
+          int falta = n.cantidadPendiente(subcategoria);
+          String detalle = "Necesita " + falta + " más";
+          if (n.getPeriodo() == Periodo.SEMANAL) {
+            detalle += " esta semana";
+          } else if (n.getPeriodo() == Periodo.MENSUAL) {
+            detalle += " este mes";
+          }
+          return detalle;
+        })
+        .orElse("");
+  }
+
+  // La sugerencia como la muestran la lista y el detalle: la donación y cuántas coincidencias tuvo
+  private static Map<String, String> sugerenciaParaVista(SugerenciaAsignacion sugerencia) {
+    Donacion donacion = sugerencia.getDonacion();
+    int coincidencias = sugerencia.getCoincidencias().size();
+    return Map.of(
+        "id", donacion.getId().toString(),
+        "bien", donacion.getBien().getSubcategoria().nombre(),
+        "cantidad", donacion.getBien().getCantidad() + " " + donacion.getBien().getUnidad(),
+        "donante", donacion.getDonante().getNombre(),
+        "ingreso", donacion.getFecha().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+        "coincidencias", String.valueOf(coincidencias),
+        "resultado", coincidencias == 0 ? "Sin coincidencias"
+            : coincidencias == 1 ? "1 coincidencia" : coincidencias + " coincidencias");
+  }
+
   public void confirmarDestino(Context ctx) {
-    // Sin conexión todavía: acá va lo mismo que PATCH /api/sugerencias/{id}/asignaciones
-    // asignar(Long.valueOf(ctx.pathParam("id")), Long.valueOf(ctx.formParam("entidad")), null);
-    ctx.redirect("/admin/asignaciones?asignada=" + ctx.pathParam("id"));
+    try {
+      asignar(Long.valueOf(ctx.pathParam("id")), ctx.formParamAsClass("entidad", Long.class).get(), null, ctx);
+    } catch (ConflictResponse e) {
+      var modelo = asignaciones(ctx);
+      modelo.put("error", e.getMessage());
+      ctx.status(HttpStatus.CONFLICT).render("admin/asignaciones", modelo);
+      return;
+    }
+    ctx.sessionAttribute("aviso", "Se confirmó el destino de la donación #" + ctx.pathParam("id") + ".");
+    ctx.redirect("/admin/asignaciones");
   }
 
   public void ejecutarAlgoritmosAhora(Context ctx) {
-    // Sin conexión todavía: acá va lo mismo que POST /api/sugerencias
-    // this.limpiarSugerencias();
-    // this.procesarDonacionesEnDeposito();
-    ctx.redirect("/admin/asignaciones?ejecutado");
+    // Lo mismo que POST /api/sugerencias
+    this.limpiarSugerencias();
+    this.procesarDonacionesEnDeposito();
+    ctx.sessionAttribute("aviso", "Se ejecutaron los algoritmos de asignación sobre las donaciones en depósito.");
+    ctx.redirect("/admin/asignaciones");
   }
 }

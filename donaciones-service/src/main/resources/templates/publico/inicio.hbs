@@ -3,12 +3,15 @@
         <div class="hero-texto">
             <h1>Tu donación, de punta a punta</h1>
             <p class="muted">DonaTrack gestiona las donaciones que llegan al depósito y las asigna a escuelas, comedores y organizaciones que las necesitan. Cada donación se puede seguir desde que se recibe hasta que se entrega.</p>
-            <div class="row">
-                <a class="btn" href="/usuarios/nuevo">Quiero donar</a>
-                <a class="btn2" href="/usuarios/nuevo">Registrar mi entidad</a>
-            </div>
+            <a class="btn enlace-registro" href="{{#if usuario}}{{inicioUsuario}}{{else}}/usuarios/nuevo{{/if}}">{{#if usuario}}Ir a mi cuenta{{else}}Quiero formar parte{{/if}}</a>
         </div>
         <img class="hero-foto" src="/assets/img/home.jpg" alt="Voluntarios armando bolsas con alimentos donados">
+    </section>
+
+    <section class="seccion">
+        <h2>¿Quiénes somos?</h2>
+        <p class="muted">Somos una organización sin fines de lucro que une a personas, empresas e instituciones que quieren ayudar con escuelas rurales, comedores y espacios de tutoría que necesitan bienes materiales.</p>
+        <p class="muted">Recibimos las donaciones en nuestro depósito, las asignamos a la entidad que más las necesita y las llevamos con nuestros camiones. Nuestra propuesta es que cada donación sea transparente: quien dona sabe adónde fue lo que dio, y quien la recibe sabe qué le llega y cuándo.</p>
     </section>
 
     <section class="seccion">

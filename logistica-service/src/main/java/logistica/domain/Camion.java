@@ -2,6 +2,8 @@ package logistica.domain;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 
 import java.time.LocalDateTime;
 import javax.persistence.AttributeOverride;
@@ -57,10 +59,7 @@ public class Camion {
                 @JsonProperty("volumen") double volumen,
                 @JsonProperty("altura") double altura,
                 @JsonProperty("cargaMax") double cargaMax) {
-    this.patente = patente;
-    this.volumen = volumen;
-    this.altura = altura;
-    this.cargaMax = cargaMax;
+    actualizarDatos(patente, volumen, altura, cargaMax);
     this.estado = EstadoCamion.DISPONIBLE;
   }
 
@@ -86,6 +85,15 @@ public class Camion {
                               double nuevoVolumen,
                               double nuevaAltura,
                               double nuevaCargaMax) {
+    if (!Double.isFinite(nuevoVolumen) || nuevoVolumen < 10) {
+      throw new IllegalArgumentException("El volumen debe ser de al menos 10 m³");
+    }
+    if (!Double.isFinite(nuevaAltura) || nuevaAltura < 2) {
+      throw new IllegalArgumentException("La altura debe ser de al menos 2 m");
+    }
+    if (!Double.isFinite(nuevaCargaMax) || nuevaCargaMax < 500) {
+      throw new IllegalArgumentException("La carga máxima debe ser de al menos 500 kg");
+    }
     this.patente = nuevaPatente;
     this.volumen = nuevoVolumen;
     this.altura = nuevaAltura;
@@ -120,6 +128,8 @@ public class Camion {
     return this.patente;
   }
 
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  @JsonSerialize(using = ToStringSerializer.class)
   public LocalDateTime getUltimaActualizacion() {
     return ultimaActualizacion;
   }
@@ -136,5 +146,9 @@ public class Camion {
 
   public void inhabilitar() {
     this.estado = EstadoCamion.NO_DISPONIBLE;
+  }
+
+  public EstadoCamion getEstado() {
+    return estado;
   }
 }

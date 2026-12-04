@@ -40,12 +40,21 @@ public class RutasRepository implements WithSimplePersistenceUnit {
 
   public Optional<Entrega> buscarEntregaPorDonacionId(Long donacionId) {
     return createQuery(
-        "select e from Ruta r join r.entregas e join e.listaDonaciones d where d.donacionId = :donacionId",
+        "select e from Ruta r join r.entregas e join e.listaDonaciones d where d.donacionID = :donacionId",
         Entrega.class
     )
         .setParameter("donacionId", donacionId)
         .getResultStream()
         .findFirst();
+  }
+
+  // Serializa las recepciones de la misma ruta antes de leer el estado de sus paradas.
+  public Ruta bloquearRutaDeDonacion(long donacionId) {
+    return createQuery("select r from Ruta r join r.entregas e join e.listaDonaciones d "
+        + "where d.donacionID = :id", Ruta.class)
+        .setParameter("id", donacionId)
+        .setLockMode(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+        .getSingleResult();
   }
 
   public List<UbicacionCamion> obtenerUbicacionCamionesPorIdsDonaciones(List<Long> idsDonaciones) {
@@ -91,10 +100,8 @@ public class RutasRepository implements WithSimplePersistenceUnit {
     Entrega entrega = buscarEntregaPorDonacionId(donacionId)
         .orElseThrow(() -> new NoSuchElementException("No se encontró entrega para la donación: " + donacionId));
 
-    if (nuevoEstado == EstadoEntrega.ENTREGADA) {
-      entrega.marcarEntregada();
-    } else if (nuevoEstado == EstadoEntrega.NO_RECIBIDA) {
-      entrega.marcarNoRecibida();
+    if (nuevoEstado == EstadoEntrega.ENTREGADA || nuevoEstado == EstadoEntrega.NO_RECIBIDA) {
+      entrega.resolverDonacion(donacionId, nuevoEstado == EstadoEntrega.ENTREGADA);
     }
   }
 

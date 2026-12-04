@@ -1,12 +1,18 @@
 
 services:
   donaciones-api:
+    ports:
+      - "${DONACIONES_IP}:9091:9091"
     environment:
       LOGISTICA_URL: http://${LOGISTICA_IP}:7070/
+      LOGISTICA_GRPC_HOST: ${LOGISTICA_IP}
 
   logistica-api:
+    ports:
+      - "${LOGISTICA_IP}:9090:9090"
     environment:
-      DONACIONES_URL: http://${DONACIONES_IP}:8081/
+      DONACIONES_URL_PRIVADA: http://${DONACIONES_IP}:8081/
+      DONACIONES_GRPC_HOST: ${DONACIONES_IP}
       PLANIFICADOR_URL: http://mock-planificador:9092/
 
   mysql:

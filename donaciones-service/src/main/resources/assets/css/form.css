@@ -145,3 +145,30 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
     background: var(--color-error-fondo);
     color: var(--color-error-texto);
 }
+
+/* Registrar necesidad: según el tipo elegido se ven los campos de recurrente o de extraordinaria */
+form:has(input[name="tipo"][value="RECURRENTE"]:checked) .solo-extraordinaria,
+form:has(input[name="tipo"][value="EXTRAORDINARIA"]:checked) .solo-recurrente { display: none; }
+
+/* Lo que tiene el atributo hidden no se ve, aunque su estilo diga display: flex (ej: los campos de Registrar donación) */
+[hidden] { display: none !important; }
+
+/* Registrar donación: estado y vencimiento se ven solo si la subcategoría elegida los pide */
+#campo-estado, #campo-vencimiento { display: none; }
+#bien:has(option[data-estado]:checked) #campo-estado,
+#bien:has(option[data-vence]:checked) #campo-vencimiento { display: flex; }
+
+/* Cantidad con la unidad de la subcategoría pegada a la derecha (Registrar donación y Registrar necesidad) */
+.con-unidad { display: flex; }
+.con-unidad input { flex: 1; min-width: 0; border-radius: 8px 0 0 8px; }
+.con-unidad output { display: flex; align-items: center; min-width: 64px; padding: 0 12px; border: 1px solid var(--color-borde-input); border-left: none; border-radius: 0 8px 8px 0; background: var(--color-neutro); color: var(--color-texto-suave); font-weight: 400; }
+
+/* Contraseña con el ojito para mostrarla u ocultarla (login y registro) */
+.con-ojo { position: relative; display: flex; }
+.con-ojo input { flex: 1; min-width: 0; padding-right: 48px; }
+.ojo { position: absolute; top: 2px; right: 2px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 6px; background: none; color: var(--color-texto-suave); cursor: pointer; }
+.ojo:hover { background: var(--color-neutro); }
+.ojo svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ojo .ojo-tachado, .ojo[aria-pressed="true"] .ojo-abierto { display: none; }
+.ojo[aria-pressed="true"] .ojo-tachado { display: block; }
+.volver-registro { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }

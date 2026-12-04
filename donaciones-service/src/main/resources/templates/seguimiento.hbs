@@ -2,35 +2,91 @@
       (monitoreo de la flota, de la E2): ven lo mismo. Cambian los textos, que pone el controller,
       y qué camiones entran (los filtra el controller; el admin ve todos) --}}
 {{#partial "dependencias"}}
-    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-    {{!-- defer: el mapa se arma recién con todos los CSS cargados; si no, a veces mide el recuadro sin alto y queda cortado --}}
-    <script defer src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-    <script defer src="/assets/js/mapa.js"></script>
+    {{!-- Sin camiones en camino no hay mapa, así que tampoco se cargan sus scripts --}}
+    {{#if camiones}}
+        <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+        {{!-- defer: el mapa se arma recién con todos los CSS cargados; si no, a veces mide el recuadro sin alto y queda cortado --}}
+        <script defer src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+        <script defer src="/assets/js/mapa.js"></script>
+    {{/if}}
 {{/partial}}
 
 {{#partial "contenido"}}
     <div class="encabezado-con-accion">
         <div class="encabezado">
-            <h1>Seguimiento de entregas</h1>
+            <h1>{{titulo}}</h1>
             <p class="muted">{{subtitulo}}</p>
         </div>
-        <a class="btn2" href="/{{rol}}/seguimiento">Actualizar</a>
+        {{#if (eq rol "admin")}}
+            <a class="btn2" href="/admin/seguimiento">Actualizar</a>
+        {{else if camiones}}
+            <a class="btn2" href="/{{rol}}/seguimiento">Actualizar</a>
+        {{/if}}
     </div>
 
-    <div class="mapa"></div>
-
-    {{!-- Solo la entidad tiene "entidad": su ubicación es un marcador más, de otro color (ver mapa.js) --}}
-    {{#with entidad}}
-        <div class="muted" data-marcador="entidad" data-lat="{{latitud}}" data-lng="{{longitud}}">
-            Tu entidad: {{nombre}} · {{direccion}}
-            <template>
-                <h3>{{nombre}}</h3>
-                <p class="muted">{{direccion}}</p>
-            </template>
-        </div>
-    {{/with}}
+    {{#if (eq rol "admin")}}
+        <section class="card" aria-labelledby="titulo-rutas">
+            <div class="encabezado-con-accion">
+                <h2 id="titulo-rutas">Rutas planificadas y en curso</h2>
+                <form method="post" action="/admin/seguimiento/planificar">
+                    <button class="btn" type="submit">Planificar rutas</button>
+                </form>
+            </div>
+            {{#if errorRutas}}
+                <p class="aviso" role="status">{{errorRutas}}</p>
+            {{else if rutas}}
+                <div class="tbl">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Ruta</th>
+                                <th scope="col">Camión</th>
+                                <th scope="col">Destinos</th>
+                                <th scope="col">Estado</th>
+                                <th scope="col">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {{#each rutas}}
+                                <tr>
+                                    <td>#{{id}}</td>
+                                    <td>{{patente}}</td>
+                                    <td>{{destinos}}</td>
+                                    <td><span class="chip{{#unless puedeIniciar}} ok{{/unless}}">{{estado}}</span></td>
+                                    <td>
+                                        {{#if puedeIniciar}}
+                                            <form method="post" action="/admin/seguimiento/rutas/{{id}}/inicio">
+                                                <button class="btn2 chico" type="submit" aria-label="Iniciar ruta #{{id}}">Iniciar ruta</button>
+                                            </form>
+                                        {{else}}
+                                            —
+                                        {{/if}}
+                                    </td>
+                                </tr>
+                            {{/each}}
+                        </tbody>
+                    </table>
+                </div>
+            {{else}}
+                <p class="muted">No hay rutas planificadas ni en curso.</p>
+            {{/if}}
+        </section>
+    {{/if}}
 
     {{#if camiones}}
+        <div class="mapa"></div>
+
+        {{!-- Solo la entidad tiene "entidad": su ubicación es un marcador más, de otro color (ver mapa.js) --}}
+        {{#with entidad}}
+            <div class="muted" data-marcador="entidad" data-lat="{{latitud}}" data-lng="{{longitud}}">
+                Tu entidad: {{nombre}} · {{direccion}}
+                <template>
+                    <h3>{{nombre}}</h3>
+                    <p class="muted">{{direccion}}</p>
+                </template>
+            </div>
+        {{/with}}
+
         <div class="tbl">
             <table>
                 <thead>
@@ -45,9 +101,9 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {{!-- Cada fila es también un marcador del mapa (ver mapa.js) --}}
+                    {{!-- Solo se dibuja un marcador después de recibir una posición del GPS. --}}
                     {{#each camiones}}
-                        <tr data-marcador="camion" data-lat="{{latitud}}" data-lng="{{longitud}}">
+                        <tr{{#if tieneUbicacion}} data-marcador="camion" data-lat="{{latitud}}" data-lng="{{longitud}}"{{/if}}>
                             <td>{{patente}}<template>
                                 <h3>Camión {{patente}}</h3>
                                 <p class="muted">Avance: {{avance}}</p>
@@ -57,16 +113,21 @@
                             <td>{{donacion}}</td>
                             <td>{{destino}}</td>
                             <td>{{avance}}</td>
-                            <td>{{latitud}}, {{longitud}}</td>
-                            <td>{{velocidad}}</td>
+                            <td>{{#if tieneUbicacion}}{{latitud}}, {{longitud}}{{else}}Sin ubicación{{/if}}</td>
+                            <td>{{#if tieneUbicacion}}{{velocidad}}{{else}}—{{/if}}</td>
                             <td>{{actualizacion}}</td>
                         </tr>
                     {{/each}}
                 </tbody>
             </table>
         </div>
+    {{else if errorSeguimiento}}
+        <p class="aviso" role="status">{{errorSeguimiento}}</p>
     {{else}}
         <p class="muted">No hay entregas en camino en este momento.</p>
+    {{/if}}
+    {{#if actualizarTrasPlanificar}}
+        <script>window.setTimeout(() => window.location.reload(), 3000);</script>
     {{/if}}
 {{/partial}}
 

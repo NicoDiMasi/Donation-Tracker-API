@@ -1,6 +1,7 @@
 package logistica.controller;
 
 import io.javalin.http.Context;
+import logistica.db.TransaccionPorRequest;
 import logistica.domain.Camion;
 import logistica.domain.DonacionEncolada;
 import logistica.domain.Entrega;
@@ -57,12 +58,12 @@ public class PlanificadorController {
       List<DonacionEncolada> batch = pendientes.stream().limit(TAMANIO_MAXIMO_BATCH).toList();
       List<Camion> disponibles = camionesRepository.obtenerDisponibles();
 
-      // solo se sacan del pool si el planificador confirmo que las recibio;
-      // las que sobran del batch quedan para la proxima corrida
-      if (clientePlanificador.enviarAPlanificar(batch, disponibles)) {
-        donacionesRepository.remover(batch);
+      if (!clientePlanificador.enviarAPlanificar(batch, disponibles)) {
+        ctx.status(502).json(new MensajeResponse("El planificador rechazó el pedido"));
+        return;
       }
 
+      donacionesRepository.remover(batch);
       ctx.status(202).json(new MensajeResponse("Planificacion disparada"));
     } catch (IllegalStateException e) {
       logger.warn("No se pudo contactar al planificador: {}", e.getMessage());
@@ -79,8 +80,19 @@ public class PlanificadorController {
       rutas.forEach(rutasRepository::agregar);
       donacionesRepository.agregarTodos(body.donacionesNoAsignadas());
 
-      // Recorremos las rutas recién planificadas y notificamos sus entregas a donaciones-service
-      rutas.forEach(ruta -> notificadorEntregas.avisarEnTraslado(ruta.getEntregas()));
+      // Capturamos valores antes de cerrar el EntityManager del request.
+      List<Long> idsDonaciones = rutas.stream()
+          .flatMap(ruta -> ruta.getEntregas().stream())
+          .flatMap(entrega -> entrega.getListaDonaciones().stream())
+          .map(DonacionEncolada::getDonacionID).toList();
+      TransaccionPorRequest.despuesDelCommit(() -> {
+        try {
+          notificadorEntregas.avisarDonacionesListas(idsDonaciones);
+        } catch (RuntimeException e) {
+          // Las rutas ya se guardaron. Reenviar el callback podría duplicarlas.
+          logger.error("Rutas guardadas; quedó pendiente avisar a Donaciones sobre {}", idsDonaciones, e);
+        }
+      });
 
       ctx.status(201).json(rutas);
     } catch (IllegalArgumentException e) {

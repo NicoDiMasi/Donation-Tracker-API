@@ -1,0 +1,9 @@
+{{#if fotoBien.url}}
+    {{#if fotoBien.ampliable}}
+        <a class="foto-enlace" href="{{fotoBien.url}}" aria-haspopup="dialog" aria-label="Ampliar foto de {{bien}}">
+            <img class="foto-mini" src="{{fotoBien.url}}" alt="Foto de {{bien}}" loading="lazy">
+        </a>
+    {{else}}
+        <img class="foto-mini" src="{{fotoBien.url}}" alt="Foto de {{bien}}" loading="lazy">
+    {{/if}}
+{{else}}—{{/if}}

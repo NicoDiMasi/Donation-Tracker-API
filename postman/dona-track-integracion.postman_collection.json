@@ -6,6 +6,8 @@
   },
   "variable": [
     { "key": "donacionesBaseUrl", "value": "http://localhost:8081/api" },
+    { "key": "adminUsuario", "value": "admin" },
+    { "key": "adminPassword", "value": "admin", "type": "secret" },
     { "key": "logisticaBaseUrl", "value": "http://localhost:7070/api" },
     { "key": "documento", "value": "" },
     { "key": "razonSocial", "value": "" },
@@ -16,6 +18,36 @@
     { "key": "entregaId", "value": "" }
   ],
   "item": [
+    {
+      "name": "Inicio - Sesión de administración",
+      "item": [
+        {
+          "name": "Iniciar sesión como admin",
+          "protocolProfileBehavior": { "followRedirects": false },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "pm.variables.set('donacionesWebUrl', pm.variables.replaceIn('{{donacionesBaseUrl}}').replace(/\\/api\\/?$/, ''));"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Login de admin aceptado', () => {",
+              "  pm.response.to.have.status(303);",
+              "  pm.expect(pm.response.headers.get('Location')).to.match(/\\/admin\\/donaciones$/);",
+              "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('JSESSIONID=');",
+              "});"
+            ] } }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{donacionesWebUrl}}/login",
+            "body": { "mode": "urlencoded", "urlencoded": [
+              { "key": "usuario", "value": "{{adminUsuario}}", "type": "text" },
+              { "key": "password", "value": "{{adminPassword}}", "type": "text" }
+            ] },
+            "description": "Completá adminUsuario y adminPassword con los valores locales de tu cuenta administradora. Postman guarda JSESSIONID y la envía a la API cuando usás el mismo host."
+          }
+        }
+      ]
+    },
     {
       "name": "0 - Chequeo de servicios",
       "item": [
@@ -132,7 +164,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"idDonante\": {{donanteId}},\n  \"descripcion\": \"Donación de prueba E2E\",\n  \"bienes\": [\n    {\n      \"requiereEstado\": false,\n      \"requiereVencimiento\": false,\n      \"nombreSubcategoria\": \"ARROZ\",\n      \"cantidad\": 10,\n      \"unidad\": \"kg\",\n      \"descripcion\": \"Bolsas de arroz\",\n      \"estado\": null,\n      \"vencimiento\": null,\n      \"foto\": null\n    }\n  ]\n}", "options": { "raw": { "language": "json" } } },
+            "body": { "mode": "raw", "raw": "{\n  \"idDonante\": {{donanteId}},\n  \"descripcion\": \"Donación de prueba E2E\",\n  \"bienes\": [\n    {\n      \"requiereEstado\": false,\n      \"requiereVencimiento\": false,\n      \"nombreSubcategoria\": \"ARROZ\",\n      \"cantidad\": 10,\n      \"descripcion\": \"Bolsas de arroz\",\n      \"estado\": null,\n      \"vencimiento\": null,\n      \"foto\": null\n    }\n  ]\n}", "options": { "raw": { "language": "json" } } },
             "url": "{{donacionesBaseUrl}}/donaciones"
           }
         },
@@ -164,7 +196,7 @@
           "request": {
             "method": "POST",
             "url": "{{donacionesBaseUrl}}/sugerencias",
-            "description": "Lo mismo que hace el cron ProcesarAsignaciones: genera una sugerencia por cada donación EN_DEPOSITO. Conocido en fix/persistencia: responde 500 al serializar (SugerenciaAsignacion tiene getID() y getId()), aunque las sugerencias se guardan. El siguiente request lo confirma."
+            "description": "Genera y devuelve las sugerencias de las donaciones EN_DEPOSITO. Requiere la sesión de admin que se abre al principio de la colección."
           }
         },
         {
@@ -187,7 +219,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": { "mode": "raw", "raw": "{\n  \"idEntidad\": {{entidadId}},\n  \"nombreEntidadSeleccionada\": \"{{razonSocial}}\"\n}", "options": { "raw": { "language": "json" } } },
             "url": "{{donacionesBaseUrl}}/sugerencias/{{donacionId}}/asignaciones",
-            "description": "Integración: donaciones le envía la donación a logística (POST /api/donaciones de logística), que la agrega a su pool de pendientes. Conocido en fix/persistencia: responde 500 porque LogisticaAPICalls espera un String y logística devuelve un array JSON. Los requests siguientes muestran si igual quedó asignada y si llegó a logística."
+            "description": "Confirma la entidad elegida y avisa a Logística por gRPC. Requiere que ambos servicios puedan comunicarse."
           }
         },
         {
@@ -362,6 +394,27 @@
             "url": "{{logisticaBaseUrl}}/rutas/{{rutaId}}",
             "description": "Al no quedar entregas en traslado, la ruta se completa y el camión se libera."
           }
+        }
+      ]
+    },
+    {
+      "name": "Fin - Cerrar sesión",
+      "item": [
+        {
+          "name": "Cerrar sesión",
+          "protocolProfileBehavior": { "followRedirects": false },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "pm.variables.set('donacionesWebUrl', pm.variables.replaceIn('{{donacionesBaseUrl}}').replace(/\\/api\\/?$/, ''));"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Logout redirige al login', () => {",
+              "  pm.response.to.have.status(303);",
+              "  pm.expect(pm.response.headers.get('Location')).to.match(/\\/login$/);",
+              "});"
+            ] } }
+          ],
+          "request": { "method": "POST", "url": "{{donacionesWebUrl}}/logout" }
         }
       ]
     }

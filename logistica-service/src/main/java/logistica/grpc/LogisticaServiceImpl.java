@@ -2,18 +2,38 @@ package logistica.grpc;
 
 import io.grpc.stub.StreamObserver;
 import java.util.List;
+import logistica.domain.Camion;
+import logistica.domain.DonacionEncolada;
 import logistica.domain.Entrega;
-import logistica.domain.EstadoEntrega;
 import logistica.domain.Ruta;
+import logistica.db.TransaccionPorRequest;
+import logistica.notificacion.NotificadorEntregas;
+import logistica.repository.CamionesRepository;
+import logistica.repository.DonacionesRepository;
 import logistica.repository.RutasRepository;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceImplBase {
-  private final RutasRepository rutasRepository;
+  private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
-  public LogisticaServiceImpl(RutasRepository rutasRepo) {
+  private final RutasRepository rutasRepository;
+  private final DonacionesRepository donacionesRepository;
+  private final NotificadorEntregas notificadorEntregas;
+  private final TransaccionPorRequest transaccion;
+  private final CamionesRepository camionesRepository;
+
+  public LogisticaServiceImpl(RutasRepository rutasRepo, DonacionesRepository donacionesRepository,
+                             NotificadorEntregas notificadorEntregas, TransaccionPorRequest transaccion,
+                             CamionesRepository camionesRepository) {
     this.rutasRepository = rutasRepo;
+    this.donacionesRepository = donacionesRepository;
+    this.notificadorEntregas = notificadorEntregas;
+    this.transaccion = transaccion;
+    this.camionesRepository = camionesRepository;
   }
 
   // Los métodos son void porque devolvemos interactuando con el StreamObserver envíandole
@@ -67,25 +87,33 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
 
   @Override
   public void trazarRuta(TrazarRutaRequest request, StreamObserver<TrazarRutaResponse> responseObserver) {
+    TrazarRutaResponse response;
     try {
-      TrazarRutaResponse response = TrazarRutaResponse.newBuilder()
-          .setIdRuta("RUTA-" + request.getIdDonacion())
+      long idDonacion = Long.parseLong(request.getIdDonacion());
+      if (idDonacion <= 0 || request.getCantidadBienes() <= 0 || request.getIdEntidadDestino().isBlank()) {
+        throw new IllegalArgumentException("Se requiere un ID, una cantidad positiva y un destino");
+      }
+      var donacion = new DonacionEncolada(
+          idDonacion, request.getCantidadBienes(), request.getUnidad(),
+          request.getIdEntidadDestino(), request.getEntidadNombre());
+      transaccion.withTransaction(() -> donacionesRepository.agregarSiNoExiste(donacion));
+
+      response = TrazarRutaResponse.newBuilder()
           .setExito(true)
-          .setMensaje("Trazado registrado correctamente para la donación " + request.getIdDonacion())
+          .setMensaje("Donación " + idDonacion + " registrada para planificación")
           .build();
-
-      responseObserver.onNext(response);
-      responseObserver.onCompleted();
     } catch (Exception e) {
-      TrazarRutaResponse response = TrazarRutaResponse.newBuilder()
-          .setIdRuta("")
+      response = TrazarRutaResponse.newBuilder()
           .setExito(false)
-          .setMensaje("Error al trazar ruta: " + e.getMessage())
+          .setMensaje("No se pudo encolar la donación: " + e.getMessage())
           .build();
-
-      responseObserver.onNext(response);
-      responseObserver.onCompleted();
+    } finally {
+      if (transaccion.perThreadEntityManagerAccess().isAttached()) {
+        transaccion.perThreadEntityManagerAccess().dispose();
+      }
     }
+    responseObserver.onNext(response);
+    responseObserver.onCompleted();
   }
 
   // La request contiene una lista de ids de Donación.
@@ -109,6 +137,11 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
               .withDescription("Error al obtener las ubicaciones de los camiones: " + e.getMessage())
               .asRuntimeException()
       );
+    } finally {
+      // El hilo de gRPC se reutiliza. La próxima consulta tiene que leer las posiciones nuevas del GPS.
+      if (rutasRepository.perThreadEntityManagerAccess().isAttached()) {
+        rutasRepository.perThreadEntityManagerAccess().dispose();
+      }
     }
   }
 
@@ -116,11 +149,21 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
   public void reportarEntrega(ReportarEntregaRequest request, StreamObserver<ReportarEntregaResponse> responseObserver) {
     try {
       Long donacionId = request.getEntregaId();
-      EstadoEntrega nuevoEstado = request.getExito() ? EstadoEntrega.ENTREGADA : EstadoEntrega.NO_RECIBIDA;
 
-      // Llama al repo que usa buscarEntregaPorDonacionId y ejecuta marcarEntregada() / marcarNoRecibida()
-      rutasRepository.withTransaction(() ->
-          rutasRepository.actualizarEstadoEntregaPorDonacion(donacionId, nuevoEstado));
+      transaccion.withTransaction(() -> {
+        Ruta ruta = rutasRepository.bloquearRutaDeDonacion(donacionId);
+        Entrega entrega = rutasRepository.buscarEntregaPorDonacionId(donacionId)
+            .orElseThrow(() -> new NoSuchElementException("No se encontró entrega para la donación: " + donacionId));
+        if (!entrega.resolverDonacion(donacionId, request.getExito())) return;
+        String detalle = request.getJustificacion();
+        if (entrega.getListaDonaciones().size() == 1) entrega.justificar(detalle);
+        if (request.getExito()) {
+          String comprobante = entrega.getComprobante() + ", " + LocalDateTime.now().format(FORMATO_FECHA) + ", " + ruta.getCamion().getPatente();
+          detalle = detalle.isBlank() ? comprobante : comprobante + ". " + detalle;
+        }
+        ruta.completarSiTermino();
+        notificadorEntregas.avisarRecepcion(donacionId, request.getExito(), detalle);
+      });
 
       ReportarEntregaResponse response = ReportarEntregaResponse.newBuilder()
           .setExito(true)
@@ -142,5 +185,120 @@ public class LogisticaServiceImpl extends LogisticaServiceGrpc.LogisticaServiceI
         rutasRepository.perThreadEntityManagerAccess().dispose();
       }
     }
+  }
+
+  // CRUD de camiones de la pantalla del admin. Como en reportarEntrega, cada llamada
+  // cierra su EntityManager: si no, el hilo de gRPC seguiría leyendo datos viejos
+  @Override
+  public void obtenerCamiones(CamionesRequest request, StreamObserver<CamionesResponse> responseObserver) {
+    try {
+      List<DatosCamion> camiones = camionesRepository.obtenerTodos().stream()
+          .map(LogisticaServiceImpl::datosCamion)
+          .toList();
+      responseObserver.onNext(CamionesResponse.newBuilder().addAllCamiones(camiones).build());
+      responseObserver.onCompleted();
+    } finally {
+      camionesRepository.perThreadEntityManagerAccess().dispose();
+    }
+  }
+
+  @Override
+  public void obtenerCamion(CamionRequest request, StreamObserver<DatosCamion> responseObserver) {
+    try {
+      Camion camion = camionesRepository.buscarPorId(request.getId())
+          .orElseThrow(() -> new NoSuchElementException("Camión inexistente"));
+      responseObserver.onNext(datosCamion(camion));
+      responseObserver.onCompleted();
+    } catch (NoSuchElementException e) {
+      responseObserver.onError(io.grpc.Status.NOT_FOUND.withDescription(e.getMessage()).asRuntimeException());
+    } finally {
+      camionesRepository.perThreadEntityManagerAccess().dispose();
+    }
+  }
+
+  @Override
+  public void crearCamion(DatosCamion request, StreamObserver<CamionResponse> responseObserver) {
+    try {
+      transaccion.withTransaction(() -> camionesRepository.agregar(
+          new Camion(request.getPatente(), request.getVolumen(), request.getAltura(), request.getCargaMax())));
+      responseObserver.onNext(CamionResponse.newBuilder().setExito(true)
+          .setMensaje("Se agregó el camión " + request.getPatente() + ".").build());
+    } catch (Exception e) {
+      responseObserver.onNext(CamionResponse.newBuilder().setExito(false)
+          .setMensaje("No se pudo agregar el camión: la patente " + request.getPatente() + " ya está cargada.").build());
+    } finally {
+      camionesRepository.perThreadEntityManagerAccess().dispose();
+    }
+    responseObserver.onCompleted();
+  }
+
+  @Override
+  public void modificarCamion(DatosCamion request, StreamObserver<CamionResponse> responseObserver) {
+    try {
+      transaccion.withTransaction(() -> camionesRepository.buscarPorId(request.getId())
+          .orElseThrow(() -> new NoSuchElementException("Camión inexistente"))
+          .actualizarDatos(request.getPatente(), request.getVolumen(), request.getAltura(), request.getCargaMax()));
+      responseObserver.onNext(CamionResponse.newBuilder().setExito(true)
+          .setMensaje("Se guardaron los cambios del camión " + request.getPatente() + ".").build());
+    } catch (Exception e) {
+      responseObserver.onNext(CamionResponse.newBuilder().setExito(false)
+          .setMensaje("No se pudieron guardar los cambios: la patente " + request.getPatente() + " ya está cargada.").build());
+    } finally {
+      camionesRepository.perThreadEntityManagerAccess().dispose();
+    }
+    responseObserver.onCompleted();
+  }
+
+  @Override
+  public void eliminarCamion(CamionRequest request, StreamObserver<CamionResponse> responseObserver) {
+    try {
+      transaccion.withTransaction(() -> camionesRepository.eliminarPorId(request.getId()));
+      responseObserver.onNext(CamionResponse.newBuilder().setExito(true)
+          .setMensaje("Se eliminó el camión.").build());
+    } catch (Exception e) {
+      responseObserver.onNext(CamionResponse.newBuilder().setExito(false)
+          .setMensaje("No se pudo eliminar el camión: ya tiene rutas registradas.").build());
+    } finally {
+      camionesRepository.perThreadEntityManagerAccess().dispose();
+    }
+    responseObserver.onCompleted();
+  }
+
+  // El camión como lo muestra la tabla del admin en donaciones
+  private static DatosCamion datosCamion(Camion camion) {
+    return DatosCamion.newBuilder()
+        .setId(camion.getId())
+        .setPatente(camion.getPatente())
+        .setVolumen(camion.getVolumen())
+        .setAltura(camion.getAltura())
+        .setCargaMax(camion.getCargaMax())
+        .setEstado(camion.getEstado().name())
+        .setEstadoTexto(camion.getEstado().texto())
+        .build();
+  }
+
+  // La administradora confirma el regreso físico de la donación rechazada.
+  @Override
+  public void reingresarEntrega(ReingresarEntregaRequest request, StreamObserver<ReingresarEntregaResponse> responseObserver) {
+    Long donacionId = request.getIdDonacion();
+    try {
+      transaccion.withTransaction(() -> {
+        rutasRepository.bloquearRutaDeDonacion(donacionId);
+        Entrega entrega = rutasRepository.buscarEntregaPorDonacionId(donacionId)
+            .orElseThrow(() -> new NoSuchElementException("No se encontró entrega para la donación: " + donacionId));
+        donacionesRepository.remover(List.of(entrega.retirarRechazada(donacionId)));
+        notificadorEntregas.avisarEnDeposito(donacionId);
+      });
+      responseObserver.onNext(ReingresarEntregaResponse.newBuilder().setExito(true)
+          .setMensaje("Entrega de la donación " + donacionId + " reingresada al depósito").build());
+    } catch (Exception e) {
+      responseObserver.onNext(ReingresarEntregaResponse.newBuilder().setExito(false)
+          .setMensaje("No se pudo reingresar la entrega: " + e.getMessage()).build());
+    } finally {
+      if (rutasRepository.perThreadEntityManagerAccess().isAttached()) {
+        rutasRepository.perThreadEntityManagerAccess().dispose();
+      }
+    }
+    responseObserver.onCompleted();
   }
 }

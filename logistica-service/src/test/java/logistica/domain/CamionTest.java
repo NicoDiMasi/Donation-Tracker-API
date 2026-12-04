@@ -1,5 +1,6 @@
 package logistica.domain;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +24,15 @@ public class CamionTest {
     assertEquals(-34.60, camion.getLocalizacion().getLatitud());
     assertEquals(-58.42, camion.getLocalizacion().getLongitud());
     assertEquals(47.5, camion.getVelocidad());
+  }
+
+  @Test
+  void serializaLaFechaDeUnCamionConDatosDeGps() throws Exception {
+    camion.actualizarLocalizacion(new Coordenadas(-34.60, -58.42), 47.5);
+
+    var jackson = new ObjectMapper();
+    var json = jackson.readTree(jackson.writeValueAsString(java.util.List.of(camion)));
+    assertEquals(camion.getUltimaActualizacion().toString(), json.get(0).get("ultimaActualizacion").asText());
   }
 
   @Test
@@ -52,6 +62,19 @@ public class CamionTest {
     assertEquals(12, camion.getVolumen());
     assertEquals(2.5, camion.getAltura());
     assertEquals(1500, camion.getCargaMax());
+  }
+
+  @Test
+  void aceptaCapacidadesMinimasYRechazaValoresInferiores() {
+    Camion minimo = new Camion("XY987ZW", 10, 2, 500);
+    assertThrows(IllegalArgumentException.class, () -> new Camion("XY987ZW", 9.9, 2, 500));
+    assertThrows(IllegalArgumentException.class, () -> new Camion("XY987ZW", 10, 1.9, 500));
+    assertThrows(IllegalArgumentException.class, () -> new Camion("XY987ZW", 10, 2, 499));
+    assertThrows(IllegalArgumentException.class, () -> minimo.actualizarDatos("AB123CD", 12, 2.5, 499));
+    assertEquals("XY987ZW", minimo.getPatente());
+    assertEquals(10, minimo.getVolumen());
+    assertEquals(2, minimo.getAltura());
+    assertEquals(500, minimo.getCargaMax());
   }
 
   @Test

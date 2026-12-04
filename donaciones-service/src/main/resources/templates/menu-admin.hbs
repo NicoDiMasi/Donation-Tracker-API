@@ -1,13 +1,14 @@
-{{!-- Menú lateral de las pantallas del admin: lo incluye el layout cuando rol es "admin" --}}
+{{!-- Menú lateral de las pantallas del admin: lo incluyen el layout y el menú del celular cuando rol es "admin" --}}
 <nav class="menu-lateral" aria-label="Administración">
+    <p class="menu-titulo">Mi panel</p>
     <p>Donantes</p>
     {{> nav-link href="/admin/donantes/nuevo" clave="donante-nuevo" texto="Registrar donante"}}
     {{> nav-link href="/admin/importacion" clave="importacion" texto="Importar CSV"}}
     <p>Donaciones</p>
     {{> nav-link href="/admin/donaciones/nueva" clave="donacion-nueva" texto="Registrar donación"}}
-    {{> nav-link href="/admin/donaciones" clave="deposito" texto="En depósito"}}
-    {{> nav-link href="/admin/asignaciones" clave="asignaciones" texto="Asignaciones"}}
+    {{> nav-link href="/admin/donaciones" clave="deposito" texto="Donaciones en depósito"}}
+    {{> nav-link href="/admin/asignaciones" clave="asignaciones" texto="Asignaciones pendientes"}}
     <p>Logística</p>
-    {{> nav-link href="/admin/camiones" clave="camiones" texto="Camiones"}}
-    {{> nav-link href="/admin/seguimiento" clave="seguimiento" texto="Seguimiento"}}
+    {{> nav-link href="/admin/camiones" clave="camiones" texto="Administrar camiones"}}
+    {{> nav-link href="/admin/seguimiento" clave="seguimiento" texto="Seguimiento de camiones"}}
 </nav>

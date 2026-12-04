@@ -1,7 +1,7 @@
 /* Pantallas con sesión (donante, entidad, admin) */
-/* Admin: menú lateral a la izquierda y contenido a la derecha; en pantallas chicas el menú queda arriba */
-.admin { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
-.admin-contenido { flex: 999 1 560px; min-width: 0; gap: 20px; }
+/* Menú lateral a la izquierda y contenido a la derecha (donante, entidad y admin) */
+.con-menu { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
+.con-menu-contenido { flex: 999 1 560px; min-width: 0; gap: 20px; }
 
 .menu-lateral { flex: 1 1 220px; gap: 4px; padding: 12px; }
 
@@ -141,3 +141,30 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 
 /* Lista de cambios de estado de una donación */
 .historial { margin: 0; padding-left: 20px; gap: 6px; }
+
+/* En el celular el menú del rol pasa al menú hamburguesa del header */
+@media (max-width: 768px) {
+    .con-menu > .menu-lateral { display: none; }
+}
+
+/* Tarjeta de entidad que lleva al detalle: el link del nombre se estira y cubre toda la tarjeta */
+.card-clickeable { position: relative; }
+.card-clickeable:hover { border-color: var(--color-principal-borde); }
+.card-enlace { color: inherit; text-decoration: none; }
+.card-enlace::after { content: ""; position: absolute; inset: 0; }
+.card-clickeable:hover .card-enlace { color: var(--color-principal-oscuro); }
+
+/* Aviso de que la entidad tiene más necesidades que las que entran en la tarjeta */
+.mas-necesidades { margin: 0; font-size: 14px; font-weight: 700; color: var(--color-principal); }
+
+/* Los avisos traen saltos de línea */
+.notificacion-texto p { white-space: pre-line; }
+
+/* En el celular el botón de marcar como leída baja abajo del texto */
+@media (max-width: 768px) {
+    .notificacion { flex-wrap: wrap; }
+    .notificacion form { flex-basis: 100%; padding-left: 26px; box-sizing: border-box; }
+}
+
+/* "Mi panel" arriba del menú lateral, como el botón del header: más grande que los títulos de cada grupo */
+.menu-lateral .menu-titulo { margin: 6px 10px 2px; font-size: 17px; letter-spacing: normal; text-transform: none; }

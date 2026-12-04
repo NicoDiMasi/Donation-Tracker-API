@@ -5,7 +5,6 @@ import donaciones.dto.EntidadBeneficiariaDTO;
 import donaciones.dto.EntidadBeneficiariaPatchDTO;
 import donaciones.dto.NecesidadDTO;
 import donaciones.repository.EntidadBeneficiariaRepository;
-import donaciones.web.DatosMock;
 import donaciones.web.SesionUsuario;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
@@ -14,6 +13,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -214,13 +215,13 @@ public class EntidadesBeneficiariasController {
     Map<Subcategoria, Integer> cantidades = new HashMap<>();
     dto.cantidadesRequeridas().forEach((subcategoria, cantidad) -> cantidades.put(parsearSubcategoria(subcategoria), cantidad));
     boolean renovacion = dto.renovacion();
-    LocalDate fechaInicio = null;
+    // La fecha se guarda en los dos tipos (si viene); el período, solo en la recurrente
+    LocalDate fechaInicio = dto.fechaInicio() == null ? null : LocalDate.parse(dto.fechaInicio());
     Periodo periodo = null;
     if (renovacion) {
       if (dto.fechaInicio() == null || dto.periodo() == null) {
         throw new IllegalArgumentException("Una necesidad renovable requiere fecha de inicio y período");
       }
-      fechaInicio = LocalDate.parse(dto.fechaInicio());
       periodo = parsearPeriodo(dto.periodo());
     }
     return new Necesidad(dto.descripcion(), renovacion, fechaInicio, periodo, cantidades);
@@ -246,19 +247,51 @@ public class EntidadesBeneficiariasController {
     model.put("rol", "donante");
     model.put("seccion", "entidades");
 
-    // List<EntidadBeneficiaria> entidades = entidadRepo.buscar(busqueda, subcategoria);
-    model.put("entidades", DatosMock.entidadesConNecesidades().stream()
-        .filter(e -> ((String) e.get("nombre")).toLowerCase().contains(busqueda.toLowerCase()))
-        .filter(e -> subcategoria.isEmpty() || ((List<?>) e.get("necesidades")).stream()
-            .anyMatch(n -> subcategoria.equals(((Map<?, ?>) n).get("subcategoria"))))
-        .toList());   // MOCK
+    model.put("entidades", entidadesRepository.obtenerTodas().stream()
+        .filter(e -> e.getRazonSocial().toLowerCase().contains(busqueda.toLowerCase()))
+        .filter(e -> subcategoria.isEmpty() || e.getNecesidades().stream()
+            .anyMatch(n -> n.getCantidadesRequeridas().containsKey(Subcategoria.valueOf(subcategoria))))
+        .map(EntidadesBeneficiariasController::entidadConNecesidades)
+        .toList());
     model.put("busqueda", busqueda);
     model.put("subcategoriaElegida", subcategoria);
     // Todas las subcategorías, de todas las categorías
-    model.put("subcategorias", DatosMock.categorias().stream()
-        .flatMap(c -> DatosMock.subcategorias(c.get("valor")).stream())
-        .toList());   // MOCK
+    model.put("subcategorias", Arrays.stream(Subcategoria.values())
+        .map(s -> Map.of("valor", s.name(), "texto", s.nombre()))
+        .toList());
     return model;
+  }
+
+  // La entidad como la muestran el listado y el detalle: una necesidad por subcategoría, con su avance
+  private static Map<String, Object> entidadConNecesidades(EntidadBeneficiaria entidad) {
+    List<Map<String, String>> necesidades = new ArrayList<>();
+    for (Necesidad necesidad : entidad.getNecesidades()) {
+      necesidad.getCantidadesRequeridas().forEach((subcategoria, requerido) -> {
+        int suplido = necesidad.getCantidadesSuplidas().getOrDefault(subcategoria, 0);
+        String detalle = suplido + " de " + requerido + " " + subcategoria.unidad();
+        if (necesidad.getPeriodo() == Periodo.SEMANAL) {
+          detalle += " esta semana";
+        } else if (necesidad.getPeriodo() == Periodo.MENSUAL) {
+          detalle += " este mes";
+        }
+        if (necesidad.getDescripcion() != null) {
+          detalle += " · " + necesidad.getDescripcion();
+        }
+        necesidades.add(Map.of(
+            "subcategoria", subcategoria.name(),
+            "subcategoriaTexto", subcategoria.nombre(),
+            "tipo", necesidad.getPeriodo() == null ? "Extraordinaria" : "Recurrente · " + necesidad.getPeriodo().name().toLowerCase(),
+            "porcentaje", String.valueOf(suplido * 100 / requerido),
+            "detalle", detalle));
+      });
+    }
+    return Map.of(
+        "id", entidad.getId().toString(),
+        "nombre", entidad.getRazonSocial(),
+        "direccion", entidad.getDireccion(),
+        "telefono", entidad.getTelefono(),
+        "correos", entidad.getCorreosRepresentantes(),
+        "necesidades", necesidades);
   }
 
   public Map<String, Object> entidad(Context ctx) {
@@ -268,11 +301,8 @@ public class EntidadesBeneficiariasController {
     model.put("rol", "donante");
     model.put("seccion", "entidades");
 
-    // EntidadBeneficiaria entidad = entidadRepo.buscarPorId(Long.valueOf(id)).orElseThrow(NotFoundResponse::new);
-    Map<String, Object> entidad = DatosMock.entidadesConNecesidades().stream()
-        .filter(e -> e.get("id").equals(id))
-        .findFirst()
-        .orElseThrow(NotFoundResponse::new);   // MOCK
+    Map<String, Object> entidad = entidadConNecesidades(entidadesRepository.buscarPorId(Long.valueOf(id))
+        .orElseThrow(NotFoundResponse::new));
     model.put("entidad", entidad);
     model.put("titulo", entidad.get("nombre"));
     return model;
@@ -280,7 +310,7 @@ public class EntidadesBeneficiariasController {
 
   public Map<String, Object> necesidades(Context ctx) {
     Map<String, Object> model = new HashMap<>();
-    model.put("titulo", "Necesidades");
+    model.put("titulo", "Mis necesidades");
     model.put("rol", "entidad");
     model.put("seccion", "necesidades");
 
@@ -289,40 +319,47 @@ public class EntidadesBeneficiariasController {
             .map(cantidad -> necesidadParaVista(necesidad, cantidad.getKey(), cantidad.getValue())))
         .toList();
     model.put("necesidades", necesidades);
-
-    // ?editar={id} carga esa necesidad en el formulario; si no, el formulario queda vacío para dar de alta
-    String idEditar = ctx.queryParam("editar");
-    Map<String, String> enEdicion = necesidades.stream()
-        .filter(n -> n.get("id").equals(idEditar))
-        .findFirst()
-        .orElseGet(() -> {
-          if (idEditar != null) throw new io.javalin.http.NotFoundResponse();
-          return Map.of();
-        });
-    model.put("necesidad", enEdicion);
-
-    // La pestaña viaja en la URL (?tipo=EXTRAORDINARIA|RECURRENTE); al editar arranca en el tipo de la necesidad
-    model.put("tipo", Objects.requireNonNullElse(ctx.queryParam("tipo"), enEdicion.getOrDefault("tipo", "EXTRAORDINARIA")));
-
-    // Subcategorías agrupadas por categoría para el <select> con <optgroup>
-    model.put("categorias", DatosMock.categoriasConSubcategorias());   // MOCK
     return model;
   }
 
   public void registrarNecesidad(Context ctx) {
-    // Sin persistencia todavía: acá se arma la Necesidad con los datos del form y se registra en la entidad
+    // Lo mismo que POST /api/entidades-beneficiarias/{id}/necesidades, con la entidad de la sesión
+    NecesidadDTO dto = new NecesidadDTO(
+        ctx.formParam("descripcion"),
+        "RECURRENTE".equals(ctx.formParam("tipo")),
+        Map.of(ctx.formParam("subcategoria"), ctx.formParamAsClass("cantidad", Integer.class).get()),
+        ctx.formParam("fechaInicio"),
+        ctx.formParam("periodo"));
+    EntidadBeneficiaria entidad = entidadDeLaSesion(ctx);
+    entidad.registrarNecesidad(crearNecesidad(dto));
+    entidadesRepository.guardar(entidad);
+    ctx.sessionAttribute("aviso", "Necesidad registrada.");
     ctx.redirect("/entidad/necesidades");
   }
 
   public void modificarNecesidad(Context ctx) {
     verificarNecesidadPropia(ctx);
-    // Sin persistencia todavía: acá se busca la necesidad ctx.pathParam("id") y se actualiza con los datos del form
+    // Lo mismo que PUT /api/entidades-beneficiarias/{id}/necesidades/{idNecesidad}, con la entidad de la sesión
+    NecesidadDTO dto = new NecesidadDTO(
+        ctx.formParam("descripcion"),
+        "RECURRENTE".equals(ctx.formParam("tipo")),
+        Map.of(ctx.formParam("subcategoria"), ctx.formParamAsClass("cantidad", Integer.class).get()),
+        ctx.formParam("fechaInicio"),
+        ctx.formParam("periodo"));
+    EntidadBeneficiaria entidad = entidadDeLaSesion(ctx);
+    entidad.actualizarNecesidadPorId(Long.valueOf(ctx.pathParam("id")), crearNecesidad(dto));
+    entidadesRepository.guardar(entidad);
+    ctx.sessionAttribute("aviso", "Necesidad actualizada.");
     ctx.redirect("/entidad/necesidades");
   }
 
   public void eliminarNecesidad(Context ctx) {
     verificarNecesidadPropia(ctx);
-    // Sin persistencia todavía: acá va la baja de la necesidad ctx.pathParam("id")
+    // Lo mismo que DELETE /api/entidades-beneficiarias/{id}/necesidades/{idNecesidad}, con la entidad de la sesión
+    EntidadBeneficiaria entidad = entidadDeLaSesion(ctx);
+    entidad.eliminarNecesidadPorId(Long.valueOf(ctx.pathParam("id")));
+    entidadesRepository.guardar(entidad);
+    ctx.sessionAttribute("aviso", "Necesidad eliminada.");
     ctx.redirect("/entidad/necesidades");
   }
 
@@ -341,16 +378,59 @@ public class EntidadesBeneficiariasController {
   private Map<String, String> necesidadParaVista(Necesidad necesidad, Subcategoria subcategoria, int cantidad) {
     int suplida = necesidad.getCantidadesSuplidas().getOrDefault(subcategoria, 0);
     boolean recurrente = necesidad.getPeriodo() != null;
-    return Map.of(
-        "id", necesidad.getId().toString(),
-        "descripcion", Objects.toString(necesidad.getDescripcion(), ""),
-        "subcategoria", subcategoria.name(),
-        "subcategoriaTexto", subcategoria.nombre(),
-        "cantidad", Integer.toString(cantidad),
-        "tipo", recurrente ? "RECURRENTE" : "EXTRAORDINARIA",
-        "tipoTexto", recurrente ? "Recurrente" : "Extraordinaria",
-        "periodo", Objects.toString(necesidad.getPeriodo(), ""),
-        "avance", suplida + " / " + cantidad,
-        "porcentaje", Long.toString(cantidad > 0 ? Math.min(100, Math.round(100.0 * suplida / cantidad)) : 0));
+    // Map.ofEntries porque Map.of admite hasta 10 pares
+    return Map.ofEntries(
+        Map.entry("id", necesidad.getId().toString()),
+        Map.entry("descripcion", Objects.toString(necesidad.getDescripcion(), "")),
+        Map.entry("subcategoria", subcategoria.name()),
+        Map.entry("subcategoriaTexto", subcategoria.nombre()),
+        Map.entry("cantidad", Integer.toString(cantidad)),
+        Map.entry("tipo", recurrente ? "RECURRENTE" : "EXTRAORDINARIA"),
+        Map.entry("tipoTexto", recurrente ? "Recurrente" : "Extraordinaria"),
+        Map.entry("periodo", Objects.toString(necesidad.getPeriodo(), "")),
+        Map.entry("avance", suplida + " / " + cantidad + " " + subcategoria.unidad()),
+        Map.entry("porcentaje", Long.toString(cantidad > 0 ? Math.min(100, Math.round(100.0 * suplida / cantidad)) : 0)),
+        // Para el formulario de edición: la fecha cargada y la cantidad mínima (no menos de lo ya recibido)
+        Map.entry("fechaInicio", Objects.toString(necesidad.getFechaInicio(), "")),
+        Map.entry("minimo", Integer.toString(Math.max(1, suplida))),
+        Map.entry("cubierta", Boolean.toString(necesidad.estaSatisfecha())));
+  }
+
+  // Registrar necesidad, separada de Mis necesidades. Con ?editar={id} el formulario edita esa necesidad
+  public Map<String, Object> formularioNecesidad(Context ctx) {
+    Map<String, Object> model = new HashMap<>();
+    model.put("rol", "entidad");
+    model.put("seccion", "necesidad-nueva");
+
+    List<Map<String, String>> necesidades = entidadDeLaSesion(ctx).getNecesidades().stream()
+        .flatMap(necesidad -> necesidad.getCantidadesRequeridas().entrySet().stream()
+            .map(cantidad -> necesidadParaVista(necesidad, cantidad.getKey(), cantidad.getValue())))
+        .toList();
+
+    // ?editar={id} carga esa necesidad en el formulario; si no, el formulario queda vacío para dar de alta
+    String idEditar = ctx.queryParam("editar");
+    Map<String, String> enEdicion = necesidades.stream()
+        .filter(n -> n.get("id").equals(idEditar))
+        .findFirst()
+        .orElseGet(() -> {
+          if (idEditar != null) throw new io.javalin.http.NotFoundResponse();
+          return Map.of();
+        });
+    model.put("necesidad", enEdicion);
+    model.put("titulo", enEdicion.isEmpty() ? "Registrar necesidad" : "Editar necesidad");
+
+    // El tipo se elige en el mismo formulario; al editar arranca en el tipo de la necesidad
+    model.put("tipo", enEdicion.getOrDefault("tipo", "EXTRAORDINARIA"));
+
+    // Subcategorías agrupadas por categoría para el <select> con <optgroup>
+    model.put("categorias", Arrays.stream(Categoria.values())
+        .map(c -> Map.of(
+            "texto", c.nombre(),
+            "subcategorias", Arrays.stream(Subcategoria.values())
+                .filter(s -> s.getCategoria() == c)
+                .map(s -> Map.of("valor", s.name(), "texto", s.nombre(), "unidad", s.unidad()))
+                .toList()))
+        .toList());
+    return model;
   }
 }

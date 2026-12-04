@@ -4,16 +4,24 @@ import donaciones.domain.notificacion.Contacto;
 import donaciones.domain.donante.Persona;
 import donaciones.domain.donante.PersonaHumana;
 import donaciones.domain.donante.PersonaJuridica;
+import donaciones.domain.donante.Genero;
+import donaciones.domain.donante.RazonSocial;
+import donaciones.domain.donante.TipoDoc;
+import donaciones.domain.donante.Usuario;
+import donaciones.domain.donante.Rol;
 import donaciones.dto.ContactoResponseDTO;
 import donaciones.dto.DonantePatchDTO;
 import donaciones.dto.DonanteRequestDTO;
 import donaciones.dto.DonanteResponseDTO;
 import donaciones.dto.ContactoDTO;
 import donaciones.domain.donante.RepositorioPersonas;
+import donaciones.repository.UsuarioRepository;
 import donaciones.domain.notificacion.ContactoPorEmail;
 import donaciones.domain.notificacion.ContactoPorSMS;
 import donaciones.domain.notificacion.ContactoPorWhatsApp;
-import donaciones.web.DatosMock;
+import donaciones.domain.cargaCSV.ImportadorPersonas;
+import donaciones.domain.cargaCSV.MapeoCsvEnPersonaException;
+import donaciones.domain.cargaCSV.ResultadoImportacion;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import org.slf4j.Logger;
@@ -29,9 +37,11 @@ public class DonanteController {
   private static final Logger logger = LoggerFactory.getLogger(DonanteController.class);
 
   private final RepositorioPersonas personasRepository;
+  private final Notificador notificador;
 
-  public DonanteController(RepositorioPersonas personasRepository) {
+  public DonanteController(RepositorioPersonas personasRepository, Notificador notificador) {
     this.personasRepository = personasRepository;
+    this.notificador = notificador;
   }
 
   public void listar(Context ctx) {
@@ -217,7 +227,42 @@ public class DonanteController {
   }
 
   public void registrarDonante(Context ctx) {
-    // Sin persistencia todavía: acá se da de alta la persona y se le manda el mail de bienvenida
+    // Como en el registro público: un correo ya usado vuelve al form con el aviso, en vez de un 500
+    if (new UsuarioRepository().buscarPorNombreUsuario(ctx.formParam("email")).isPresent()) {
+      Map<String, Object> model = this.donanteNuevo(ctx);
+      for (String campo : List.of("tipo", "nombre", "apellido", "edad", "tipoDoc", "documento", "genero", "direccion",
+          "razonSocial", "tipoJuridica", "rubro", "email", "telefono", "medio")) {
+        model.put(campo, Objects.requireNonNullElse(ctx.formParam(campo), ""));
+      }
+      model.put("error", "Ya existe un donante con ese correo electrónico.");
+      ctx.status(HttpStatus.CONFLICT).render("admin/donante-nuevo", model);
+      return;
+    }
+    List<Contacto> contactos = new ArrayList<>();
+    contactos.add(new ContactoPorEmail(ctx.formParam("email")));
+    if (!ctx.formParam("telefono").isBlank()) {
+      contactos.add(new ContactoPorSMS(ctx.formParam("telefono")));
+    }
+    Contacto medioPredeterminado = contactos.stream()
+        .filter(contacto -> contacto.getEstrategia().contains(ctx.formParam("medio")))
+        .findFirst()
+        .orElse(contactos.get(0));
+    String passwordProvisoria = "password_provisoria";
+    Usuario usuario = new Usuario(ctx.formParam("email"), passwordProvisoria, Rol.DONANTE);
+
+    Persona donante = "HUMANA".equals(ctx.formParam("tipo"))
+        ? new PersonaHumana(ctx.formParam("nombre"), ctx.formParam("apellido"),
+            ctx.formParamAsClass("edad", Integer.class).allowNullable().get(),
+            TipoDoc.valueOf(ctx.formParam("tipoDoc")), ctx.formParam("documento"),
+            Genero.valueOf(ctx.formParam("genero")), ctx.formParam("direccion"),
+            contactos, medioPredeterminado, usuario)
+        : new PersonaJuridica(TipoDoc.CUIT, ctx.formParam("documento"), ctx.formParam("razonSocial"),
+            RazonSocial.valueOf(ctx.formParam("tipoJuridica")), ctx.formParam("rubro"), new ArrayList<>(),
+            contactos, medioPredeterminado, usuario);
+    personasRepository.agregar(donante);
+    notificador.bienvenida(donante, passwordProvisoria);
+    ctx.sessionAttribute("aviso", "Donante registrado. Le enviamos el mail de bienvenida.");
+
     // "Registrar y cargar donación" manda siguiente=donacion para seguir directo con la donación
     if ("donacion".equals(ctx.formParam("siguiente"))) {
       ctx.redirect("/admin/donaciones/nueva");
@@ -231,16 +276,22 @@ public class DonanteController {
     model.put("titulo", "Importar donantes");
     model.put("rol", "admin");
     model.put("seccion", "importacion");
-    // Después de importar se vuelve con ?importado para mostrar el resultado
-    if (ctx.queryParam("importado") != null) {
-      model.put("resultado", DatosMock.resultadoImportacion());   // MOCK
-    }
+    // Después de importar, el POST deja el resultado en la sesión y se muestra una sola vez
+    model.put("resultado", ctx.consumeSessionAttribute("resultadoImportacion"));
     return model;
   }
 
   public void importar(Context ctx) {
-    // Sin conexión todavía: acá se guarda ctx.uploadedFile("archivo") en un archivo temporal y se llama al importador ya hecho
-    // new ImportadorPersonas(repositorioPersonas).importarPersonasDesdeCSV(pathTemporal);
-    ctx.redirect("/admin/importacion?importado");
+    try {
+      ResultadoImportacion resultado = new ImportadorPersonas(personasRepository)
+          .importarPersonasDesdeCSV(ctx.uploadedFile("archivo").content());
+      ctx.sessionAttribute("resultadoImportacion", resultado);
+      ctx.sessionAttribute("aviso", "Importación terminada.");
+      ctx.redirect("/admin/importacion", HttpStatus.SEE_OTHER);
+    } catch (MapeoCsvEnPersonaException e) {
+      Map<String, Object> model = importacion(ctx);
+      model.put("error", "El archivo no tiene el formato esperado. No se importó ningún donante.");
+      ctx.status(400).render("admin/importacion", model);
+    }
   }
 }

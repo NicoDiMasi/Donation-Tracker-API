@@ -1,6 +1,7 @@
 package donaciones;
 
 import donaciones.controller.*;
+import donaciones.db.Seed;
 import donaciones.db.TransaccionPorRequest;
 import donaciones.domain.algoritmos.CompatibilidadSemantica;
 import donaciones.domain.algoritmos.OrganizadorAsignaciones;
@@ -12,14 +13,13 @@ import donaciones.repository.DonacionRepository;
 import donaciones.repository.EntidadBeneficiariaRepository;
 import donaciones.repository.PersonasAdministradorasRepository;
 import donaciones.repository.NotificacionRepository;
-import donaciones.repository.PersonasAdministradorasRepository;
 import donaciones.repository.SugerenciaAsignacionRepository;
-import donaciones.retrofit_client.LogisticaAPICalls;
 import donaciones.retrofit_client.RetrofitConfig;
 import donaciones.web.Router;
 import donaciones.web.SesionUsuario;
 import donaciones.repository.UsuarioRepository;
 import donaciones.web.templates.JavalinHandlebars;
+import io.github.flbulgarelli.jpa.extras.simple.WithSimplePersistenceUnit;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import io.javalin.Javalin;
@@ -30,6 +30,13 @@ import java.util.List;
 
 public class Main {
   public static void main(String[] args) {
+    // Desde IntelliJ se usa la URL del persistence.xml (localhost); en Docker, compose pasa DB_URL
+    String dbUrl = System.getenv("DB_URL");
+    if (dbUrl != null) {
+      WithSimplePersistenceUnit.configure(properties -> properties.set("hibernate.connection.url", dbUrl));
+    }
+
+    new Seed().cargarSiEstaVacia();
 
     PersonasAdministradorasRepository administradorasRepo = new PersonasAdministradorasRepository();
     DonacionRepository donacionesRepository = new DonacionRepository();
@@ -43,9 +50,11 @@ public class Main {
     NotificacionRepository notificacionRepository = new NotificacionRepository();
     Notificador notificador = new Notificador(notificacionRepository);
 
-    DonacionController controller = new DonacionController(donacionesRepository, personasRepository, administradorasRepo, notificador, logisticaGrpcClient);
-    DonanteController donanteController = new DonanteController(personasRepository);
-    IntegracionLogisticaController integracionLogisticaController = new IntegracionLogisticaController();
+    var fotosRecepcion = new donaciones.storage.FotosRecepcion(
+        System.getenv("AZURE_STORAGE_CONTAINER_URL"), System.getenv("AZURE_STORAGE_SAS"));
+    DonacionController controller = new DonacionController(donacionesRepository, personasRepository,
+        administradorasRepo, notificador, logisticaGrpcClient, fotosRecepcion);
+    DonanteController donanteController = new DonanteController(personasRepository, notificador);
     SugerenciaAsignacionRepository sugerenciasRepository = new SugerenciaAsignacionRepository();
 
     EntidadesBeneficiariasController entidadesController = new EntidadesBeneficiariasController(entidadRepo);
@@ -56,7 +65,8 @@ public class Main {
     AsignacionesController asignacionesController = new AsignacionesController(
         donacionesRepository, entidadRepo, sugerenciasRepository, logisticaGrpcClient, notificador, organizadorAsignaciones);
 
-    CamionesController camionesController = new CamionesController(logisticaGrpcClient, donacionesRepository);
+    CamionesController camionesController = new CamionesController(logisticaGrpcClient, donacionesRepository,
+        new RetrofitConfig().logisticaAPICalls());
     NotificacionesController notificacionesController = new NotificacionesController(notificacionRepository);
     PublicoController publicoController = new PublicoController();
     SesionController sesionController = new SesionController(new UsuarioRepository());
@@ -64,7 +74,7 @@ public class Main {
     // Servidor gRPC propio de donaciones-service (puerto 9091)
     try {
       Server gRpcServer = ServerBuilder.forPort(9091)
-          .addService(new DonacionesServiceImpl(donacionesRepository))
+          .addService(new DonacionesServiceImpl(donacionesRepository, notificador, administradorasRepo))
           .build();
       gRpcServer.start();
       System.out.println("Servidor gRPC escuchando en puerto 9091...");

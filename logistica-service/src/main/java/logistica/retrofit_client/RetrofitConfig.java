@@ -7,12 +7,12 @@ public class RetrofitConfig {
 
   private String donacionesBaseUrl =
       System.getenv().getOrDefault(
-          "DONACIONES_URL", "http://localhost:8081/"
+          "DONACIONES_URL_PRIVADA", "http://localhost:8081/"
       );
 
   private String planificadorBaseUrl =
       System.getenv().getOrDefault(
-          "PLANIFICADOR_URL", "http://localhost:9090/"
+          "PLANIFICADOR_URL", "http://localhost:9092/"
       );
 
   public void setDonacionesBaseUrl(String url) {

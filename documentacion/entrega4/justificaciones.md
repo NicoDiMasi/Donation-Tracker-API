@@ -58,3 +58,48 @@ Preparamos los dos microservicios para correr con Docker Compose. La configuraci
 * **Una base por servicio.** Compose guarda los datos en volúmenes de Docker para que sobrevivan al reemplazo del contenedor. También espera a que cada base esté lista antes de iniciar su API. En Azure se quita la publicación de los puertos `3306` y `5432`, porque solo los contenedores de cada servicio necesitan conectarse a su base.
 
 La separación en dos VMs mantiene la división del TP también en el despliegue. Cada servicio puede arrancarse y actualizarse por separado, y la comunicación entre ellos sigue siendo por HTTP.
+
+## Fotos de recepción
+
+La entidad destinataria adjunta de una a tres fotos JPG o PNG al confirmar una donación en traslado. El servidor revisa que cada archivo sea una imagen legible de hasta 5 MB y 16 megapíxeles. Azure guarda los archivos en un contenedor privado. MySQL guarda la relación entre el ID de la donación, el identificador de cada archivo y su tipo en `foto_recepcion`. La tabla se crea con el esquema de Hibernate.
+
+El donante puede abrir las fotos desde su historial y la entidad desde «Ver fotos» en Donaciones asignadas. Donaciones comprueba el titular antes de pedir el archivo a Azure. El navegador recibe la imagen a través de DonaTrack y la credencial de Azure queda en el servidor.
+
+Si falla la carga o Logística rechaza la confirmación, Donaciones revierte la transacción y pide borrar los archivos que pudo subir. Una falla de red también puede impedir esa limpieza. Logística acepta que se reintente una confirmación que ya recibió.
+
+### Configuración y prueba
+
+1. En Azure, crear un contenedor de blobs con acceso anónimo deshabilitado. Generar un SAS para ese contenedor con permisos de lectura, creación, escritura y eliminación, vigencia limitada y protocolo HTTPS.
+2. Configurar `AZURE_STORAGE_CONTAINER_URL` con la URL del contenedor, sin el signo de interrogación ni el SAS. Configurar `AZURE_STORAGE_SAS` con el token en el entorno de Donaciones. El Compose base ya pasa ambas variables al contenedor. Guardar el token fuera del repo.
+3. Reconstruir y levantar los servicios con `docker compose up -d --build` o con los dos Compose en el entorno de Azure. Para confirmar, la donación tiene que estar en traslado y asociada a una entrega real en Logística.
+4. Iniciar sesión como la entidad destinataria, abrir «Confirmar recepción», adjuntar una foto y confirmar. Abrir «Ver fotos» y repetir desde el historial del donante. La misma URL debe quedar bloqueada para otra cuenta. Reiniciar Donaciones y comprobar que la foto siga disponible.
+
+La prueba automatizada usa HTTP y MySQL se sustituye por HSQLDB en memoria. Las respuestas de Blob Storage y Logística se simulan localmente. Se ejecuta con `mvn -pl donaciones-service "-Dtest=RegistroHttpTest" test`.
+
+## Foto opcional del bien al registrar una donación
+
+El formulario administrativo permite adjuntar una foto JPG o PNG de hasta 5 MB a cada bien. El servidor valida los bytes de la imagen y los sube al mismo contenedor privado de Azure Blob Storage que usa para las fotos de recepción. MySQL guarda en `bien.foto` una referencia interna (`blob:<id>:<tipo>`), nunca la credencial del contenedor.
+
+La administradora, el donante y la entidad pueden ver la foto desde sus pantallas de donaciones mediante DonaTrack. Los endpoints comprueban el rol y la pertenencia antes de leer una foto privada. Existe además una ruta pública que solo entrega fotos de donaciones ya marcadas como entregadas. Las fotos se borran de Blob Storage después de eliminar una donación; si falla el guardado de la donación, se intenta retirar el archivo subido.
+
+El mapa público de entregas todavía se alimenta de `DatosMock`; la foto registrada ya se ve en el depósito, en las donaciones del donante y en las de la entidad. Integrar las donaciones reales en ese mapa requiere resolver las coordenadas de las entidades, que siguen pendientes.
+
+## Menú del celular: cuenta arriba, Cerrar sesión abajo
+
+En el celular, el menú hamburguesa junta el menú del rol, los links públicos y la sesión. El nombre de la cuenta va arriba de todo, para que se vea enseguida con qué cuenta se está operando: es el encabezado de cuenta que propone Material Design para el menú lateral. «Cerrar sesión» va abajo de todo y separado del resto, porque se usa poco y no se puede deshacer: lejos de los links que se tocan seguido, se evita apretarlo sin querer. Es el mismo orden que usan apps conocidas como Gmail o Mercado Libre.
+
+Referencias: guía del *Navigation drawer* de Material Design 3 (m3.material.io), Human Interface Guidelines de Apple (navegación) y los artículos de Nielsen Norman Group sobre menús hamburguesa.
+
+## Registrar donación: un bien por vez, un solo envío
+
+La administradora carga los bienes de a uno: «+ Agregar bien» abre un recuadro con los datos de un bien y «Agregar a la lista» lo suma a una tabla, donde se puede editar o quitar. Así no hace falta mostrar filas vacías de entrada, que antes rompían el envío si quedaban sin completar, y la pantalla sirve igual para 1 bien o para 80.
+
+La donación se sigue registrando en una única operación, como pide el enunciado: la tabla no guarda nada en el servidor. Cada fila lleva sus datos en inputs ocultos (`bienes[0].subcategoria`, `bienes[0].cantidad`, ...) y «Registrar donación» es el submit normal del formulario, que manda todos los bienes juntos para que el sistema arme una donación por subcategoría. Por eso no hay rutas nuevas y el controller lee los bienes igual que antes.
+
+Es el segundo lugar con JavaScript propio (`donacion-nueva.js`), porque agregar filas sin recargar la página no se puede hacer solo con HTML: sin JS, cada bien nuevo sería un pedido al servidor y se perdería lo ya escrito. El archivo maneja la tabla y conserva los archivos de foto seleccionados al editar una fila. Mostrar estado o vencimiento según lo que pida la subcategoría elegida lo resuelve el CSS (`:has`), sin JS.
+
+## Cambio de estado que informa logística: un switch en la frontera
+
+En las correcciones de la E2 se decidió que no hubiera un `if` por estado en el dominio: hay un aviso por evento en el `Notificador` (`inicioDeTraslado`, `entregaConfirmada`, `entregaFallida`) y quien llama elige cuál usar. Se descartaron el enum con un método por constante y el patrón State (ver `documentacion/entrega2_correcciones/justificaciones.md`).
+
+Logística, en cambio, informa el nuevo estado como un dato (`cambiarEstadoDonacion` por gRPC y `PATCH /api/donaciones/{id}` por REST). Por eso `DonacionesServiceImpl.avisar` y `DonacionController.cambiarEstado` tienen un `switch` que traduce ese dato al aviso que corresponde. Ese switch no decide nada del negocio: está en la frontera de integración, igual que el que traduce el JSON de un request, y el dominio no elige avisos. Sacarlo implicaría un rpc por evento (iniciar traslado, confirmar entrega, entrega fallida), lo que cambia los dos `.proto` y logística. Queda como posible mejora.

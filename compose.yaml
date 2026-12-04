@@ -38,27 +38,42 @@ services:
   donaciones-api:
     build:
       context: .
-      dockerfile: donaciones-service/Dockerfile
+      dockerfile: donaciones-service/dockerfile
     ports:
       - "8081:8081"
     environment:
       LOGISTICA_URL: http://logistica-api:7070/
       LOGISTICA_GRPC_HOST: logistica-api
+      DB_URL: jdbc:mysql://mysql:3306/donaciones
+      AZURE_STORAGE_CONTAINER_URL: ${AZURE_STORAGE_CONTAINER_URL:-}
+      AZURE_STORAGE_SAS: ${AZURE_STORAGE_SAS:-}
+      DONACIONES_URL_PRIVADA: ${DONACIONES_URL_PRIVADA:-http://localhost:8081}
+      # Los contenedores corren en UTC: Java toma la zona de acá (historial, notificaciones, crons)
+      TZ: America/Argentina/Buenos_Aires
+      DONACIONES_URL_PUBLICA: ${DONACIONES_URL_PUBLICA:-http://localhost:8081}
     depends_on:
       mysql:
         condition: service_healthy
+    # Claves de SendGrid y Twilio (fuera de git); sin los archivos, el envío queda simulado
+    env_file:
+      - path: sendgrid.env
+        required: false
+      - path: twilio.env
+        required: false
 
   logistica-api:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: logistica-api
     ports:
       - "7070:7070"
     environment:
-      DONACIONES_URL: http://donaciones-api:8081/
+      DONACIONES_URL_PRIVADA: http://donaciones-api:8081/
       PLANIFICADOR_URL: http://mock-planificador:9092/
       DONACIONES_GRPC_HOST: donaciones-api
+      DB_URL: jdbc:postgresql://postgres:5432/logistica
+      TZ: America/Argentina/Buenos_Aires
     depends_on:
       postgres:
         condition: service_healthy
@@ -66,10 +81,11 @@ services:
   planificador:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: planificador
     environment:
       LOGISTICA_URL: http://logistica-api:7070
+      TZ: America/Argentina/Buenos_Aires
     depends_on:
       - logistica-api
     restart: "no"
@@ -77,8 +93,11 @@ services:
   mock-gps:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: mock-gps
+    environment:
+      LOGISTICA_URL: http://logistica-api:7070/
+      TZ: America/Argentina/Buenos_Aires
     depends_on:
       - logistica-api
     restart: unless-stopped
@@ -86,8 +105,11 @@ services:
   mock-planificador:
     build:
       context: .
-      dockerfile: logistica-service/Dockerfile
+      dockerfile: logistica-service/dockerfile
       target: mock-planificador
+    environment:
+      LOGISTICA_URL: http://logistica-api:7070/
+      TZ: America/Argentina/Buenos_Aires
     depends_on:
       - logistica-api
     restart: unless-stopped

@@ -8,9 +8,9 @@ import donaciones.domain.algoritmos.OrganizadorAsignaciones;
 import donaciones.domain.algoritmos.PrioridadSubAtendidos;
 import donaciones.domain.algoritmos.SugerenciaAsignacion;
 import donaciones.domain.donante.*;
-import donaciones.domain.notificacion.Contacto;
 import donaciones.domain.notificacion.ContactoPorEmail;
 import donaciones.dto.AsignacionRequestDTO;
+import donaciones.dto.DonacionLogisticaDTO;
 import donaciones.grpc.LogisticaGrpcClient;
 import donaciones.repository.DonacionRepository;
 import donaciones.repository.EntidadBeneficiariaRepository;
@@ -26,9 +26,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
+import io.javalin.http.ConflictResponse;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
@@ -65,7 +66,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
         .setMensaje("OK")
         .build();
 
-    when(logisticaGrpcClient.trazarRuta(anyString(), anyString(), anyString()))
+    when(logisticaGrpcClient.trazarRuta(any(DonacionLogisticaDTO.class), anyString()))
         .thenReturn(respuestaExitosa);
 
     controller = new AsignacionesController(
@@ -79,7 +80,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
   }
 
   @Test
-  void procesarDonacionesEnDeposito_guardaSoloSugerenciasParaDonacionesEnDeposito() {
+  void procesarDonacionesEnDeposito_guardaSoloSugerenciasParaDonacionesEnDeposito() throws Exception {
     PersonaHumana donante = crearDonanteHumanoSimple("Juan", "Perez");
     Donacion donacionEnDeposito = crearDonacionConBien(donante, Subcategoria.FIDEOS);
     Donacion donacionAsignada = crearDonacionConBien(donante, Subcategoria.ARROZ);
@@ -95,11 +96,11 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
 
     List<SugerenciaAsignacion> sugerencias = controller.procesarDonacionesEnDeposito();
 
-    assertTrue(sugerencias.stream().anyMatch(s -> s.getID().equals(donacionEnDeposito.getId())));
-    assertFalse(sugerencias.stream().anyMatch(s -> s.getID().equals(donacionAsignada.getId())));
+    assertTrue(sugerencias.stream().anyMatch(s -> s.getId().equals(donacionEnDeposito.getId())));
+    assertFalse(sugerencias.stream().anyMatch(s -> s.getId().equals(donacionAsignada.getId())));
 
     SugerenciaAsignacion sugerencia = sugerencias.stream()
-        .filter(s -> s.getID().equals(donacionEnDeposito.getId()))
+        .filter(s -> s.getId().equals(donacionEnDeposito.getId()))
         .findFirst()
         .orElseThrow();
 
@@ -108,7 +109,13 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     assertFalse(sugerencia.getCoincidencias().contains(entidadSinNecesidad));
 
     assertTrue(controller.obtenerSugerenciasGuardadas().stream()
-        .anyMatch(s -> s.getID().equals(donacionEnDeposito.getId())));
+        .anyMatch(s -> s.getId().equals(donacionEnDeposito.getId())));
+
+    var mapper = new io.javalin.json.JavalinJackson();
+    String cuerpo = mapper.toJsonString(sugerencias, List.class);
+    var json = mapper.getMapper().readTree(cuerpo);
+    assertEquals(donacionEnDeposito.getId().longValue(), json.get(0).get("id").asLong());
+    assertFalse(json.get(0).get("donacion").get("fecha").isNull());
   }
 
   @Test
@@ -128,7 +135,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     assertEquals(1, sugerencias.size());
 
     SugerenciaAsignacion sugerencia = sugerencias.stream()
-        .filter(s -> s.getID().equals(donacionEnDeposito.getId()))
+        .filter(s -> s.getId().equals(donacionEnDeposito.getId()))
         .findFirst()
         .orElseThrow();
 
@@ -153,7 +160,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     controller.getCoincidencias(ctx);
 
     SugerenciaAsignacion sugerenciaGuardada = controller.obtenerSugerenciasGuardadas().stream()
-        .filter(s -> s.getID().equals(donacionEnDeposito.getId()))
+        .filter(s -> s.getId().equals(donacionEnDeposito.getId()))
         .findFirst()
         .orElseThrow();
 
@@ -178,7 +185,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     controller.getEntidadesPorAlgoritmo(ctx);
 
     SugerenciaAsignacion sugerenciaGuardada = controller.obtenerSugerenciasGuardadas().stream()
-        .filter(s -> s.getID().equals(donacionEnDeposito.getId()))
+        .filter(s -> s.getId().equals(donacionEnDeposito.getId()))
         .findFirst()
         .orElseThrow();
 
@@ -210,7 +217,10 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     assertEquals(entidadCoincidente.getId(), donacionEnDeposito.getEntidadBeneficiaria().getId());
     assertTrue(controller.obtenerSugerenciasGuardadas().isEmpty());
     verify(notificador).donacionAsignada(donacionEnDeposito);
-    verify(logisticaGrpcClient).trazarRuta(anyString(), anyString(), anyString());
+    verify(logisticaGrpcClient).trazarRuta(new DonacionLogisticaDTO(
+        donacionEnDeposito.getId(), donacionEnDeposito.getBien().getCantidad(),
+        donacionEnDeposito.getBien().getUnidad(), entidadCoincidente.getDireccion(), "Colegio Rural"),
+        "DEPOSITO_CENTRAL");
   }
 
   @Test
@@ -254,7 +264,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
   }
 
   @Test
-  void asignarDonacion_lanzaExcepcionCuandoNoExisteSugerenciaParaLaDonacion() {
+  void asignarDonacion_devuelveConflictoCuandoNoExisteLaSugerencia() {
     PersonaHumana donante = crearDonanteHumanoSimple("Lucia", "Fernandez");
     Donacion donacionEnDeposito = crearDonacionConBien(donante, Subcategoria.FIDEOS);
 
@@ -264,7 +274,7 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     when(ctx.pathParam("id")).thenReturn(String.valueOf(donacionEnDeposito.getId()));
     when(ctx.bodyAsClass(AsignacionRequestDTO.class)).thenReturn(new AsignacionRequestDTO(1L, "Entidad sin sugerencia"));
 
-    assertThrows(NoSuchElementException.class, () -> controller.asignarDonacion(ctx));
+    assertThrows(ConflictResponse.class, () -> controller.asignarDonacion(ctx));
   }
 
   @Test
@@ -305,5 +315,27 @@ public class AsignacionesControllerTest implements SimplePersistenceTest {
     Necesidad necesidad = new Necesidad(subcategoria.name() + " de cualquier tipo", false, null, null, cantidadesRequeridas);
     entidad.registrarNecesidad(necesidad);
     return entidad;
+  }
+
+  @Test
+  void confirmarDestino_asignaLaEntidadElegidaEnElFormularioYVuelveAAsignaciones() {
+    PersonaHumana donante = crearDonanteHumanoSimple("Mateo", "Lopez");
+    Donacion donacionEnDeposito = crearDonacionConBien(donante, Subcategoria.FIDEOS);
+    EntidadBeneficiaria entidadCoincidente = crearEntidadConNecesidad("Colegio Rural", "Pueyrredon 1234", "12345678", Subcategoria.FIDEOS, 10);
+    donacionRepository.guardar(donacionEnDeposito);
+    entidadRepository.guardar(entidadCoincidente);
+    controller.procesarDonacionesEnDeposito();
+
+    Context ctx = mock(Context.class, RETURNS_DEEP_STUBS);
+    when(ctx.pathParam("id")).thenReturn(String.valueOf(donacionEnDeposito.getId()));
+    when(ctx.formParamAsClass("entidad", Long.class).get()).thenReturn(entidadCoincidente.getId());
+
+    controller.confirmarDestino(ctx);
+
+    assertEquals(EstadoDonacion.ASIGNADA, donacionEnDeposito.getEstado());
+    assertEquals(entidadCoincidente.getId(), donacionEnDeposito.getEntidadBeneficiaria().getId());
+    verify(notificador).donacionAsignada(donacionEnDeposito);
+    verify(ctx).sessionAttribute("aviso", "Se confirmó el destino de la donación #" + donacionEnDeposito.getId() + ".");
+    verify(ctx).redirect("/admin/asignaciones");
   }
 }

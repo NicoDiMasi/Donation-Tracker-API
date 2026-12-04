@@ -1,5 +1,5 @@
 {{#partial "contenido"}}
-    <h1>Donaciones asignadas</h1>
+    <h1>Donaciones asignadas a mi entidad</h1>
 
     <form class="buscador" action="/entidad/donaciones" method="get">
         <label class="buscador-filtro">Estado
@@ -11,6 +11,7 @@
             </select>
         </label>
         <button class="btn" type="submit">Filtrar</button>
+        <a class="btn2" href="/entidad/donaciones">Limpiar filtros</a>
     </form>
 
     {{#if donaciones}}
@@ -19,6 +20,7 @@
                 <thead>
                     <tr>
                         <th scope="col">Bien</th>
+                        <th scope="col">Foto</th>
                         <th scope="col">Cantidad</th>
                         <th scope="col">Donante</th>
                         <th scope="col">Estado</th>
@@ -30,6 +32,7 @@
                     {{#each donaciones}}
                         <tr>
                             <td>{{bien}}</td>
+                            <td>{{> foto-bien}}</td>
                             <td>{{cantidad}}</td>
                             <td>{{donante}}</td>
                             <td><span class="chip {{estado}}">{{estadoTexto}}</span></td>
@@ -37,9 +40,13 @@
                             {{!-- La acción depende del estado: solo lo que está en traslado se puede confirmar --}}
                             <td>
                                 {{#if (eq estado "EN_TRASLADO")}}
-                                    <a class="btn chico" href="/entidad/donaciones/{{id}}/recepcion">Confirmar recepción</a>
-                                {{else if (eq estado "LISTA_PARA_ENTREGAR")}}
-                                    <a class="btn2 chico" href="/entidad/seguimiento">Ver seguimiento</a>
+                                    <div class="row">
+                                        <a class="btn chico" href="/entidad/donaciones/{{id}}/recepcion">Confirmar recepción</a>
+                                        <a class="btn2 chico peligro" href="/entidad/donaciones/{{id}}/no-recibida">No la recibí</a>
+                                        <a class="btn2 chico" href="/entidad/seguimiento">Ver seguimiento</a>
+                                    </div>
+                                {{else if tieneFotos}}
+                                    <a class="btn2 chico" href="/entidad/donaciones/{{id}}/recepcion">Ver fotos</a>
                                 {{else if (eq estado "ENTREGA_FALLIDA")}}
                                     <span class="muted">Vuelve al depósito</span>
                                 {{/if}}
@@ -52,6 +59,7 @@
     {{else}}
         <p class="muted">No hay donaciones con ese estado.</p>
     {{/if}}
+    {{> visor-foto}}
 {{/partial}}
 
 {{> layout}}

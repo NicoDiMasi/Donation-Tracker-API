@@ -1,0 +1,57 @@
+
+vm Donaciones
+
+ssh -i <private-key-file-path> azureuser@157.55.173.239
+
+vm Logistica
+
+ssh -i <private-key-file-path> azureuser@40.116.65.182
+
+
+
+Arrancar Contenedores Logisitca
+```
+docker compose \
+  -f compose.yaml \
+  -f docker-compose.azure.yaml \
+  up -d --build \
+  postgres logistica-api mock-gps mock-planificador planificador
+```
+
+Arrancar Contenedores Donaciones
+
+```
+docker compose \
+  -f compose.yaml \
+  -f docker-compose.azure.yaml \
+  up -d --build mysql donaciones-api
+```
+
+
+admin del seed:
+
+adminUsuario: laura.admin@donatrack.org
+adminPassword: laura123
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+RENOVAR
+
+AZURE_STORAGE_CONTAINER_URL=https://storagetestdds.blob.core.windows.net/containerdds
+AZURE_STORAGE_SAS=<cargar por fuera del repositorio>

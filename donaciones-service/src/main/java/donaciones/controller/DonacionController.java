@@ -23,32 +23,42 @@ import donaciones.dto.RegistroCambioEstadoDTO;
 import donaciones.grpc.LogisticaGrpcClient;
 import donaciones.repository.DonacionRepository;
 import donaciones.repository.PersonasAdministradorasRepository;
+import donaciones.repository.SugerenciaAsignacionRepository;
 import donaciones.web.DatosMock;
 import donaciones.web.SesionUsuario;
+import donaciones.db.TransaccionPorRequest;
+import donaciones.storage.FotosRecepcion;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
+import logistica.grpc.ReingresarEntregaResponse;
 import logistica.grpc.ReportarEntregaResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.IntStream;
 
 public class DonacionController {
   private static final Logger logger = LoggerFactory.getLogger(DonacionController.class);
+  private static final String PREFIJO_FOTO_BLOB = "blob:";
 
   private final DonacionRepository donacionesRepository;
+  private final SugerenciaAsignacionRepository sugerenciasRepository = new SugerenciaAsignacionRepository();
   private final RepositorioPersonas personasRepository;
   private final PersonasAdministradorasRepository administradorasRepository;
   private final Notificador notificador;
   private final LogisticaGrpcClient logisticaGrpcClient;
+  private final FotosRecepcion fotosRecepcion;
 
   public DonacionController(
       DonacionRepository donacionesRepository,
@@ -57,11 +67,19 @@ public class DonacionController {
       Notificador notificador,
       LogisticaGrpcClient logisticaGrpcClient
   ) {
+    this(donacionesRepository, personasRepository, administradorasRepository, notificador,
+        logisticaGrpcClient, new FotosRecepcion(null, null));
+  }
+
+  public DonacionController(DonacionRepository donacionesRepository, RepositorioPersonas personasRepository,
+      PersonasAdministradorasRepository administradorasRepository, Notificador notificador,
+      LogisticaGrpcClient logisticaGrpcClient, FotosRecepcion fotosRecepcion) {
     this.donacionesRepository = donacionesRepository;
     this.personasRepository = personasRepository;
     this.administradorasRepository = administradorasRepository;
     this.notificador = notificador;
     this.logisticaGrpcClient = logisticaGrpcClient;
+    this.fotosRecepcion = fotosRecepcion;
   }
 
   public void listar(Context ctx) {
@@ -144,19 +162,20 @@ public class DonacionController {
     }
   }
 
-  // Logistica informa el nuevo estado; datosAdicionales depende del estado (url del mapa, patente o motivo)
+  // Logistica informa el nuevo estado; datosAdicionales depende del estado (patente o motivo)
+  // El switch traduce el estado que manda logística al aviso del evento: ver justificaciones de la E4
   private void cambiarEstado(Donacion donacion, DonacionPatchDTO dto) {
     switch (EstadoDonacion.valueOf(dto.estado())) {
-      case EN_TRASLADO -> this.marcarEnTraslado(donacion, dto.datosAdicionales());
+      case EN_TRASLADO -> this.marcarEnTraslado(donacion);
       case ENTREGADA -> this.confirmarEntrega(donacion, dto.datosAdicionales());
       case ENTREGA_FALLIDA -> this.registrarEntregaFallida(donacion, dto.datosAdicionales());
       default -> throw new IllegalArgumentException("Estado no soportado: " + dto.estado());
     }
   }
 
-  private void marcarEnTraslado(Donacion donacion, String urlMapa) {
+  private void marcarEnTraslado(Donacion donacion) {
     donacion.cambiarEstado(EstadoDonacion.EN_TRASLADO, null);
-    notificador.inicioDeTraslado(donacion, urlMapa);
+    notificador.inicioDeTraslado(donacion);
   }
 
   private void confirmarEntrega(Donacion donacion, String patenteCamion) {
@@ -187,7 +206,7 @@ public class DonacionController {
     return new DonacionResponseDTO(
         donacion.getId(),
         toDonanteResponseDTO(donacion.getDonante()),
-        toBienResponseDTO(donacion.getBien()),
+        toBienResponseDTO(donacion),
         donacion.getEstado() == null ? null : donacion.getEstado().name(),
         donacion.getFecha() == null ? null : donacion.getFecha().toString(),
         donacion.getHistorialEstados().stream()
@@ -238,7 +257,8 @@ public class DonacionController {
     );
   }
 
-  private static BienResponseDTO toBienResponseDTO(Bien bien) {
+  private static BienResponseDTO toBienResponseDTO(Donacion donacion) {
+    Bien bien = donacion.getBien();
     if (bien == null) {
       return null;
     }
@@ -250,15 +270,21 @@ public class DonacionController {
         bien.getEstado() == null ? null : bien.getEstado().name(),
         bien.getVencimiento() == null ? null : bien.getVencimiento().toString(),
         bien.getDescripcion(),
-        bien.getFoto()
+        fotoBienApi(donacion)
     );
   }
 
-  private static RegistroCambioEstadoDTO toRegistroDTO(RegistroCambioEstado<?> registro) {
+  private static String fotoBienApi(Donacion donacion) {
+    String foto = donacion.getBien() == null ? null : donacion.getBien().getFoto();
+    if (foto == null || !foto.startsWith(PREFIJO_FOTO_BLOB)) return foto;
+    return "/donaciones-entregadas/" + donacion.getId() + "/foto-bien";
+  }
+
+  private static RegistroCambioEstadoDTO toRegistroDTO(RegistroCambioEstado registro) {
     return new RegistroCambioEstadoDTO(
         registro.estadoAnterior() == null ? null : registro.estadoAnterior().toString(),
         registro.estadoNuevo() == null ? null : registro.estadoNuevo().toString(),
-        registro.fecha() == null ? null : registro.fecha().toInstant().toString(),
+        registro.fecha() == null ? null : registro.fecha().toString(),
         registro.justificacion()
     );
   }
@@ -305,7 +331,7 @@ public class DonacionController {
           return new Bien(
               subcat,
               bienDto.cantidad(),
-              bienDto.unidad(),
+              subcat.unidad(),
               bienDto.descripcion(),
               bienDto.foto(),
               estado,
@@ -403,7 +429,16 @@ public class DonacionController {
   public void eliminarDonacion(Long id) {
     Optional<Donacion> donacionOpt = donacionesRepository.buscarPorIdParaActualizar(id);
     if (donacionOpt.isPresent()) {
-      donacionesRepository.eliminar(donacionOpt.get());
+      Donacion donacion = donacionOpt.get();
+      var idsFotos = donacion.getFotosRecepcion().keySet();
+      String referenciaFotoBien = donacion.getBien() == null ? null : donacion.getBien().getFoto();
+      donacionesRepository.eliminar(donacion);
+      if (!idsFotos.isEmpty()) {
+        TransaccionPorRequest.despuesDelCommit(() -> idsFotos.forEach(this::retirarFoto));
+      }
+      if (esFotoBlob(referenciaFotoBien)) {
+        TransaccionPorRequest.despuesDelCommit(() -> retirarFoto(idFotoBlob(referenciaFotoBien)));
+      }
     } else {
       throw new IllegalArgumentException("No se encontró la donación");
     }
@@ -415,34 +450,104 @@ public class DonacionController {
     model.put("rol", "admin");
     model.put("seccion", "donacion-nueva");
 
-    // Paso 1: el donante se busca con un form GET aparte (?donante=documento o correo)
-    String busqueda = Objects.requireNonNullElse(ctx.queryParam("donante"), "");
+    // Paso 1: buscar por nombre, documento o correo y elegir de los resultados.
+    String busqueda = Objects.requireNonNullElse(ctx.queryParam("donante"), "").strip();
     model.put("busqueda", busqueda);
-    // Persona donante = personasRepository.buscarPorDocumentoOEmail(busqueda);
-    DatosMock.donantes().stream()
-        .filter(d -> d.get("documento").equals(busqueda) || d.get("email").equals(busqueda))
-        .findFirst()
-        .ifPresent(d -> model.put("donante", d));   // MOCK
+    if (!busqueda.isEmpty()) {
+      List<Persona> resultados = personasRepository.buscarPorNombreDocumentoOEmail(busqueda);
+      model.put("resultados", resultados);
+      if (resultados.size() == RepositorioPersonas.LIMITE_BUSQUEDA_DONANTES) {
+        model.put("limiteResultados", resultados.size());
+      }
+    }
+    String elegido = ctx.queryParam("elegido");
+    if (elegido != null) {
+      personasRepository.buscarPorId(Long.valueOf(elegido)).ifPresent(d -> model.put("donante", d));
+    }
 
-    // Paso 3: una fila por bien; "+ Agregar bien" recarga con ?filas=N+1 (sin JavaScript)
-    int cantidadFilas = ctx.queryParamAsClass("filas", Integer.class).getOrDefault(3);
-    model.put("filas", IntStream.rangeClosed(1, cantidadFilas)
-        .mapToObj(numero -> Map.of("indice", numero - 1, "numero", numero))
+    // Paso 2: los bienes se cargan de a uno en el navegador (donacion-nueva.js). Cada subcategoría avisa
+    // si pide estado (nuevo/usado) o vencimiento, para mostrar esos campos solo cuando hacen falta
+    model.put("categorias", Arrays.stream(Categoria.values())
+        .map(c -> Map.of(
+            "texto", c.nombre(),
+            "subcategorias", Arrays.stream(Subcategoria.values())
+                .filter(s -> s.getCategoria() == c)
+                .map(s -> Map.of("valor", s.name(), "texto", s.nombre(),
+                    "requiereEstado", s.requiereEstado(), "requiereVencimiento", s.requiereVencimiento(),
+                    "unidad", s.unidad()))
+                .toList()))
         .toList());
-    model.put("masFilas", cantidadFilas + 1);
-    model.put("categorias", DatosMock.categoriasConSubcategorias());   // MOCK
     return model;
   }
 
   public void registrarDonacion(Context ctx) {
-    // Sin persistencia todavía: acá se arma la donación con sus bienes (bienes[i].subcategoria, cantidad, ...),
-    // se segmenta por subcategoría y vencimiento, y las donaciones resultantes quedan En depósito
-    ctx.redirect("/admin/donaciones");
+    if (!ctx.isMultipartFormData()) {
+      ctx.status(HttpStatus.BAD_REQUEST).result("El formulario de donación debe enviarse como multipart/form-data.");
+      return;
+    }
+    if (ctx.req().getContentLengthLong() > 16L * 1024 * 1024) {
+      ctx.status(413).result("La carga completa supera el límite de 16 MB.");
+      return;
+    }
+    ctx.req().setAttribute("org.eclipse.jetty.multipartConfig", new jakarta.servlet.MultipartConfigElement(
+        System.getProperty("java.io.tmpdir"), FotosRecepcion.MAX_BYTES, 16L * 1024 * 1024, 0));
+
+    // Una fila del form por bien; las filas sin subcategoría quedaron vacías
+    List<BienDTO> bienes = new ArrayList<>();
+    List<FotosRecepcion.Foto> fotos = new ArrayList<>();
+    for (int i = 0; ctx.formParam("bienes[" + i + "].subcategoria") != null; i++) {
+      String fila = "bienes[" + i + "].";
+      if (ctx.formParam(fila + "subcategoria").isBlank()) {
+        continue;
+      }
+      var archivo = ctx.uploadedFile(fila + "foto");
+      String referenciaFoto = null;
+      if (archivo != null && archivo.size() > 0) {
+        if (!fotosRecepcion.configurado()) {
+          ctx.status(HttpStatus.SERVICE_UNAVAILABLE).result("El almacenamiento de fotos no está disponible.");
+          return;
+        }
+        try {
+          var foto = fotosRecepcion.validarUna(archivo);
+          fotos.add(foto);
+          referenciaFoto = referenciaFoto(foto);
+        } catch (IllegalArgumentException e) {
+          ctx.status(HttpStatus.BAD_REQUEST).result(e.getMessage());
+          return;
+        }
+      }
+      bienes.add(new BienDTO(false, false,
+          ctx.formParam(fila + "subcategoria"),
+          Integer.valueOf(ctx.formParam(fila + "cantidad")),
+          ctx.formParam(fila + "descripcion"),
+          vacioANull(ctx.formParam(fila + "estado")),
+          vacioANull(ctx.formParam(fila + "vencimiento")),
+          referenciaFoto));
+    }
+
+    try {
+      for (var foto : fotos) {
+        TransaccionPorRequest.despuesDelRollback(() -> retirarFoto(foto.id()));
+        fotosRecepcion.guardar(foto);
+      }
+      crearDonacion(new DonacionRequestDTO(Long.valueOf(ctx.formParam("donante")), ctx.formParam("descripcion"), bienes));
+      ctx.sessionAttribute("aviso", "Donación registrada.");
+      ctx.redirect("/admin/donaciones");
+    } catch (IllegalArgumentException e) {
+      ctx.status(HttpStatus.BAD_REQUEST).result("No se pudo registrar la donación: " + e.getMessage());
+    } catch (RuntimeException e) {
+      logger.error("No se pudo guardar la donación con sus fotos", e);
+      ctx.status(HttpStatus.BAD_GATEWAY).result("No se pudo guardar la donación. Revisá el almacenamiento e intentá de nuevo.");
+    }
+  }
+
+  private static String vacioANull(String valor) {
+    return valor == null || valor.isBlank() ? null : valor;
   }
 
   public Map<String, Object> deposito(Context ctx) {
-    // Los filtros viajan en la URL: ?categoria=...&vence=VENCIDA|PROXIMA
-    String categoria = Objects.requireNonNullElse(ctx.queryParam("categoria"), "");
+    // Los filtros viajan en la URL: ?subcategoria=...&vence=VENCIDA
+    String subcategoria = Objects.requireNonNullElse(ctx.queryParam("subcategoria"), "");
     String vence = Objects.requireNonNullElse(ctx.queryParam("vence"), "");
 
     Map<String, Object> model = new HashMap<>();
@@ -450,28 +555,36 @@ public class DonacionController {
     model.put("rol", "admin");
     model.put("seccion", "deposito");
 
-    // List<Donacion> enDeposito = donacionesRepository.obtenerTodas().stream().filter(d -> d.getEstado() == EstadoDonacion.EN_DEPOSITO).toList();
-    List<Map<String, String>> enDeposito = DatosMock.donacionesEnDeposito();   // MOCK
-    model.put("donaciones", enDeposito.stream()
-        .filter(d -> categoria.isEmpty() || categoria.equals(d.get("categoria")))
-        .filter(d -> vence.isEmpty() || vence.equals(d.get("vencimiento")))
-        .toList());   // MOCK
-    model.put("categorias", DatosMock.categorias());   // MOCK
-    model.put("categoriaElegida", categoria);
+    List<Subcategoria> subcategorias = subcategoria.isEmpty()
+        ? List.of(Subcategoria.values()) : List.of(Subcategoria.valueOf(subcategoria));
+    model.put("donaciones", donacionesRepository.enDeposito(subcategorias, !vence.isEmpty()).stream()
+        .map(DonacionDepositoDTO::new)
+        .toList());
+    model.put("categorias", Arrays.stream(Categoria.values())
+        .map(c -> Map.of(
+            "texto", c.nombre(),
+            "subcategorias", Arrays.stream(Subcategoria.values())
+                .filter(s -> s.getCategoria() == c)
+                .map(s -> Map.of("valor", s.name(), "texto", s.nombre()))
+                .toList()))
+        .toList());
+    model.put("subcategoriaElegida", subcategoria);
     model.put("venceElegido", vence);
 
-    // Después de marcar una como vencida se vuelve con ?vencida={id} para mostrar el aviso
-    String idVencida = ctx.queryParam("vencida");
-    enDeposito.stream()
-        .filter(d -> d.get("id").equals(idVencida))
-        .findFirst()
-        .ifPresent(d -> model.put("marcadaVencida", d));   // MOCK
     return model;
   }
 
   public void marcarVencida(Context ctx) {
-    // Sin persistencia todavía: acá la donación ctx.pathParam("id") pasa a Vencida (cambio manual, queda en el historial)
-    ctx.redirect("/admin/donaciones?vencida=" + ctx.pathParam("id"));
+    Donacion donacion = donacionesRepository.bloquearPorId(Long.parseLong(ctx.pathParam("id")))
+        .orElseThrow(NotFoundResponse::new);
+    if (donacion.getEstado() != EstadoDonacion.EN_DEPOSITO && donacion.getEstado() != EstadoDonacion.VENCIDA) {
+      throw new ConflictResponse("Solo se pueden marcar como vencidas las donaciones en depósito.");
+    }
+    donacion.cambiarEstado(EstadoDonacion.VENCIDA, null);
+    sugerenciasRepository.eliminarPorDonacion(donacion.getId());
+    ctx.sessionAttribute("aviso", "La donación #" + donacion.getId() + " (" + donacion.getBien().getSubcategoria().nombre()
+        + " · " + donacion.getBien().getCantidad() + " " + donacion.getBien().getUnidad() + ") se marcó como vencida.");
+    ctx.redirect("/admin/donaciones");
   }
 
   public Map<String, Object> misDonaciones(Context ctx) {
@@ -486,23 +599,29 @@ public class DonacionController {
     model.put("seccion", "donaciones");
 
     List<Donacion> propias = donacionesRepository.buscarPorUsuarioDonante(ctx.sessionAttribute(SesionUsuario.USUARIO_ID));
-    List<Map<String, String>> donaciones = propias.stream()
-        .map(this::donacionParaVista)
+    List<Map<String, Object>> donaciones = propias.stream()
+        .map(d -> donacionParaVista(d, "donante"))
         .filter(d -> estado.isEmpty() || estado.equals(d.get("estado")))
         .filter(d -> categoria.isEmpty() || categoria.equals(d.get("categoria")))
         .filter(d -> subcategorias.isEmpty() || subcategorias.contains(d.get("subcategoria")))
         .toList();
     model.put("donaciones", donaciones);
     model.put("total", donaciones.size());
+    model.put("propias", propias);
 
-    model.put("estados", DatosMock.estados());   // MOCK
-    model.put("categorias", DatosMock.categorias());   // MOCK
+    model.put("estados", Arrays.stream(EstadoDonacion.values())
+        .map(e -> Map.of("valor", e.name(), "texto", e.nombre()))
+        .toList());
+    model.put("categorias", Arrays.stream(Categoria.values())
+        .map(c -> Map.of("valor", c.name(), "texto", c.nombre()))
+        .toList());
     model.put("estadoElegido", estado);
     model.put("categoriaElegida", categoria);
     // Las subcategorías se muestran recién cuando se eligió una categoría
-    model.put("subcategorias", DatosMock.subcategorias(categoria).stream()
-        .map(s -> Map.of("valor", s.get("valor"), "texto", s.get("texto"), "elegida", subcategorias.contains(s.get("valor"))))
-        .toList());   // MOCK
+    model.put("subcategorias", Arrays.stream(Subcategoria.values())
+        .filter(s -> s.getCategoria().name().equals(categoria))
+        .map(s -> Map.of("valor", s.name(), "texto", s.nombre(), "elegida", subcategorias.contains(s.name())))
+        .toList());
 
     // ?historial={id} muestra los cambios de estado de esa donación
     String idHistorial = ctx.queryParam("historial");
@@ -514,9 +633,10 @@ public class DonacionController {
             "cantidad", d.getBien().getCantidad(),
             "cambios", d.getHistorialEstados().stream()
                 .map(cambio -> Map.of(
-                    "fecha", Objects.toString(cambio.fecha(), ""),
+                    "fecha", cambio.fecha().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")),
                     "descripcion", textoEstado(cambio.estadoNuevo()) + ": " + Objects.toString(cambio.justificacion(), "")))
-                .toList())));
+                .toList(),
+            "fotos", enlacesFotos(d, "donante"))));
 
     return model;
   }
@@ -526,19 +646,20 @@ public class DonacionController {
     String estado = Objects.requireNonNullElse(ctx.queryParam("estado"), "");
 
     Map<String, Object> model = new HashMap<>();
-    model.put("titulo", "Donaciones asignadas");
+    model.put("titulo", "Donaciones asignadas a mi entidad");
     model.put("rol", "entidad");
     model.put("seccion", "donaciones");
 
     model.put("donaciones", donacionesRepository.buscarPorUsuarioEntidad(ctx.sessionAttribute(SesionUsuario.USUARIO_ID)).stream()
-        .map(this::donacionParaVista)
+        .map(d -> donacionParaVista(d, "entidad"))
         .filter(d -> estado.isEmpty() || estado.equals(d.get("estado")))
         .toList());
     model.put("estadoElegido", estado);
     // A la entidad solo le llegan donaciones ya asignadas: no tiene sentido filtrar por En depósito ni Vencida
-    model.put("estados", DatosMock.estados().stream()
-        .filter(e -> !List.of("EN_DEPOSITO", "VENCIDA").contains(e.get("valor")))
-        .toList());   // MOCK
+    model.put("estados", Arrays.stream(EstadoDonacion.values())
+        .filter(e -> e != EstadoDonacion.EN_DEPOSITO && e != EstadoDonacion.VENCIDA)
+        .map(e -> Map.of("valor", e.name(), "texto", e.nombre()))
+        .toList());
     return model;
   }
 
@@ -548,26 +669,204 @@ public class DonacionController {
     model.put("rol", "entidad");
     model.put("seccion", "donaciones");
 
-    model.put("donacion", donacionParaVista(donacionDeLaEntidad(ctx)));
+    Donacion donacion = donacionDeLaEntidad(ctx);
+    model.put("donacion", donacionParaVista(donacion, "entidad"));
+    model.put("fotos", enlacesFotos(donacion, "entidad"));
+    model.put("puedeConfirmar", donacion.getEstado() == EstadoDonacion.EN_TRASLADO);
     return model;
   }
 
   public void confirmarRecepcion(Context ctx) {
-    Long donacionId = donacionDeLaEntidad(ctx).getId();
-    try {
-
-      // Simplemente notificamos a Logística por gRPC
-      ReportarEntregaResponse response = logisticaGrpcClient.reportarEntrega(donacionId, true);
-
-      if (!response.getExito()) {
-        ctx.status(500).result("Error al notificar a logística: " + response.getMensaje());
-        return;
-      }
-
-      ctx.redirect("/entidad/donaciones");
-    } catch (Exception e) {
-      ctx.status(500).result("Error al procesar la confirmación: " + e.getMessage());
+    TransaccionPorRequest.iniciarSiEsNecesario();
+    Donacion donacion = donacionDeLaEntidad(ctx);
+    if (!perteneceAEntidad(donacion, ctx.sessionAttribute(SesionUsuario.USUARIO_ID))) throw new NotFoundResponse();
+    if (donacion.getEstado() != EstadoDonacion.EN_TRASLADO) {
+      errorRecepcion(ctx, 409, "Solo podés confirmar donaciones en traslado.");
+      return;
     }
+    if (ctx.req().getContentLengthLong() > 16L * 1024 * 1024) {
+      errorRecepcion(ctx, 413, "La carga completa supera el límite de 16 MB.");
+      return;
+    }
+    List<FotosRecepcion.Foto> fotos = List.of();
+    if (!ctx.isMultipartFormData()) {
+      errorRecepcion(ctx, 400, "Adjuntá las fotos con el formulario de recepción.");
+      return;
+    }
+    ctx.req().setAttribute("org.eclipse.jetty.multipartConfig", new jakarta.servlet.MultipartConfigElement(
+        System.getProperty("java.io.tmpdir"), FotosRecepcion.MAX_BYTES, 16L * 1024 * 1024, 0));
+    // Las fotos son opcionales por ahora: sin fotos no hace falta el almacenamiento
+    var archivos = ctx.uploadedFiles("fotos").stream().filter(archivo -> archivo.size() > 0).toList();
+    if (!archivos.isEmpty() && !fotosRecepcion.configurado()) {
+      errorRecepcion(ctx, 503, "El almacenamiento de fotos no está disponible.");
+      return;
+    }
+    try {
+      if (!archivos.isEmpty()) fotos = fotosRecepcion.validar(archivos);
+    } catch (IllegalStateException e) {
+      errorRecepcion(ctx, 413, "La carga supera el tamaño permitido.");
+      return;
+    } catch (IllegalArgumentException e) {
+      errorRecepcion(ctx, 400, e.getMessage());
+      return;
+    }
+    try {
+      for (var foto : fotos) {
+        TransaccionPorRequest.despuesDelRollback(() -> retirarFoto(foto.id()));
+        fotosRecepcion.guardar(foto);
+        donacion.agregarFotoRecepcion(foto.id(), foto.tipo());
+      }
+      // El estado lo cambia logística (como en No la recibí); se le avisa después del commit
+      Long donacionId = donacion.getId();
+      List<FotosRecepcion.Foto> fotosConfirmadas = fotos;
+      String comentario = ctx.formParam("comentario");
+      TransaccionPorRequest.despuesDelCommit(() -> {
+        try {
+          ReportarEntregaResponse response = logisticaGrpcClient.reportarEntrega(donacionId, true, comentario);
+          if (response.getExito()) {
+            ctx.sessionAttribute("aviso", "Recepción confirmada.");
+          } else {
+            retirarFotosRecepcion(donacionId, fotosConfirmadas);
+            ctx.status(502).result("Logística no pudo confirmar la recepción. Volvé a intentarlo.");
+          }
+        } catch (RuntimeException e) {
+          logger.warn("Falló el aviso a logística de la recepción {} ({})", donacionId, e.getClass().getSimpleName());
+          retirarFotosRecepcion(donacionId, fotosConfirmadas);
+          ctx.status(502).result("No se pudo avisar a logística. Volvé a intentarlo.");
+        }
+      });
+      ctx.redirect("/entidad/donaciones", HttpStatus.SEE_OTHER);
+    } catch (RuntimeException e) {
+      logger.warn("Falló la confirmación de recepción de la donación {} ({})",
+          donacion.getId(), e.getClass().getSimpleName());
+      ctx.status(502).result("No se pudo guardar la recepción. Volvé a intentarlo.");
+    }
+  }
+
+  private void errorRecepcion(Context ctx, int status, String mensaje) {
+    var modelo = recepcion(ctx);
+    modelo.put("error", mensaje);
+    ctx.status(status).render("entidad/recepcion", modelo);
+  }
+
+  private void retirarFoto(String id) {
+    try {
+      fotosRecepcion.borrar(id);
+    } catch (RuntimeException e) {
+      logger.warn("Quedó pendiente retirar la foto {}", id);
+    }
+  }
+
+  private void retirarFotosRecepcion(Long donacionId, List<FotosRecepcion.Foto> fotos) {
+    TransaccionPorRequest transaccion = new TransaccionPorRequest();
+    try {
+      transaccion.withTransaction(() -> donacionesRepository.buscarPorIdParaActualizar(donacionId)
+          .ifPresent(donacion -> fotos.forEach(foto -> donacion.quitarFotoRecepcion(foto.id()))));
+    } catch (RuntimeException e) {
+      logger.warn("No se pudo retirar la referencia de fotos de la donación {}", donacionId);
+    } finally {
+      if (transaccion.perThreadEntityManagerAccess().isAttached()) {
+        transaccion.perThreadEntityManagerAccess().dispose();
+      }
+    }
+    fotos.forEach(foto -> retirarFoto(foto.id()));
+  }
+
+  public void fotoEntidad(Context ctx) {
+    mostrarFoto(ctx, donacionDeLaEntidad(ctx));
+  }
+
+  public void fotoBienAdmin(Context ctx) {
+    mostrarFotoBien(ctx, buscarDonacionDeRuta(ctx), false);
+  }
+
+  public void fotoBienDonante(Context ctx) {
+    Long usuarioId = ctx.sessionAttribute(SesionUsuario.USUARIO_ID);
+    Donacion donacion = buscarDonacionDeRuta(ctx);
+    var usuario = donacion.getDonante().getUsuario();
+    if (usuario == null || !usuario.getId().equals(usuarioId)) throw new NotFoundResponse();
+    mostrarFotoBien(ctx, donacion, false);
+  }
+
+  public void fotoBienEntidad(Context ctx) {
+    mostrarFotoBien(ctx, donacionDeLaEntidad(ctx), false);
+  }
+
+  public void fotoBienPublica(Context ctx) {
+    Donacion donacion = buscarDonacionDeRuta(ctx);
+    if (donacion.getEstado() != EstadoDonacion.ENTREGADA) throw new NotFoundResponse();
+    mostrarFotoBien(ctx, donacion, true);
+  }
+
+  private void mostrarFotoBien(Context ctx, Donacion donacion, boolean publica) {
+    String referencia = donacion.getBien() == null ? null : donacion.getBien().getFoto();
+    if (referencia == null || referencia.isBlank()) throw new NotFoundResponse();
+    if (!esFotoBlob(referencia)) throw new NotFoundResponse();
+    var partes = referencia.substring(PREFIJO_FOTO_BLOB.length()).split(":", 2);
+    if (partes.length != 2 || !(partes[1].equals("image/jpeg") || partes[1].equals("image/png"))) {
+      throw new NotFoundResponse();
+    }
+    try {
+      byte[] bytes = fotosRecepcion.leer(partes[0]);
+      if (bytes == null) throw new NotFoundResponse();
+      ctx.header("Cache-Control", publica ? "public, max-age=3600" : "no-store");
+      ctx.header("X-Content-Type-Options", "nosniff");
+      ctx.contentType(partes[1]).result(bytes);
+    } catch (IllegalStateException e) {
+      ctx.status(502).result("La foto no está disponible por el momento.");
+    }
+  }
+
+  private static String referenciaFoto(FotosRecepcion.Foto foto) {
+    return PREFIJO_FOTO_BLOB + foto.id() + ":" + foto.tipo();
+  }
+
+  private static boolean esFotoBlob(String referencia) {
+    return referencia != null && referencia.startsWith(PREFIJO_FOTO_BLOB);
+  }
+
+  static Map<String, Object> fotoBienParaVista(Donacion donacion, String rol) {
+    String referencia = Objects.toString(donacion.getBien().getFoto(), "").strip();
+    if (esFotoBlob(referencia)) {
+      return Map.of("url", "/" + rol + "/donaciones/" + donacion.getId() + "/foto-bien", "ampliable", true);
+    }
+    // Las referencias antiguas se siguen mostrando. Solo las URLs HTTP(S) se abren como enlaces.
+    String urlNormalizada = referencia.toLowerCase(Locale.ROOT);
+    boolean ampliable = urlNormalizada.startsWith("https://") || urlNormalizada.startsWith("http://");
+    return Map.of("url", referencia, "ampliable", ampliable);
+  }
+
+  private static String idFotoBlob(String referencia) {
+    return referencia.substring(PREFIJO_FOTO_BLOB.length()).split(":", 2)[0];
+  }
+
+  public void fotoDonante(Context ctx) {
+    Long usuarioId = ctx.sessionAttribute(SesionUsuario.USUARIO_ID);
+    Donacion donacion = buscarDonacionDeRuta(ctx);
+    var usuario = donacion.getDonante().getUsuario();
+    if (usuario == null || !usuario.getId().equals(usuarioId)) throw new NotFoundResponse();
+    mostrarFoto(ctx, donacion);
+  }
+
+  private void mostrarFoto(Context ctx, Donacion donacion) {
+    String id = ctx.pathParam("foto");
+    String tipo = donacion.getFotosRecepcion().get(id);
+    if (tipo == null) throw new NotFoundResponse();
+    try {
+      byte[] bytes = fotosRecepcion.leer(id);
+      if (bytes == null) throw new NotFoundResponse();
+      ctx.header("Cache-Control", "no-store");
+      ctx.header("X-Content-Type-Options", "nosniff");
+      ctx.contentType(tipo).result(bytes);
+    } catch (IllegalStateException e) {
+      ctx.status(502).result("La foto no está disponible por el momento.");
+    }
+  }
+
+  private List<Map<String, String>> enlacesFotos(Donacion donacion, String rol) {
+    return donacion.getFotosRecepcion().keySet().stream().sorted()
+        .map(id -> Map.of("url", "/" + rol + "/donaciones/" + donacion.getId() + "/fotos/" + id))
+        .toList();
   }
 
   public void informarNoRecibida(Context ctx) {
@@ -575,13 +874,14 @@ public class DonacionController {
     try {
 
       // Simplemente notificamos a Logística por gRPC
-      ReportarEntregaResponse response = logisticaGrpcClient.reportarEntrega(donacionId, false);
+      ReportarEntregaResponse response = logisticaGrpcClient.reportarEntrega(donacionId, false, ctx.formParam("motivo"));
 
       if (!response.getExito()) {
         ctx.status(500).result("Error al notificar a logística: " + response.getMensaje());
         return;
       }
 
+      ctx.sessionAttribute("aviso", "Registramos que no recibiste la donación.");
       ctx.redirect("/entidad/donaciones");
     } catch (Exception e) {
       ctx.status(500).result("Error al procesar el rechazo: " + e.getMessage());
@@ -589,24 +889,38 @@ public class DonacionController {
   }
 
   private Donacion donacionDeLaEntidad(Context ctx) {
-    String id = ctx.pathParam("id");
-    return donacionesRepository.buscarPorUsuarioEntidad(ctx.sessionAttribute(SesionUsuario.USUARIO_ID)).stream()
-        .filter(d -> d.getId().toString().equals(id))
-        .findFirst()
-        .orElseThrow(NotFoundResponse::new);
+    Donacion donacion = buscarDonacionDeRuta(ctx);
+    if (!perteneceAEntidad(donacion, ctx.sessionAttribute(SesionUsuario.USUARIO_ID))) throw new NotFoundResponse();
+    return donacion;
   }
 
-  private Map<String, String> donacionParaVista(Donacion donacion) {
+  private boolean perteneceAEntidad(Donacion donacion, Long usuarioId) {
+    var entidad = donacion.getEntidadBeneficiaria();
+    return entidad != null && entidad.getUsuario() != null && entidad.getUsuario().getId().equals(usuarioId);
+  }
+
+  private Donacion buscarDonacionDeRuta(Context ctx) {
+    try {
+      return donacionesRepository.buscarPorId(Long.valueOf(ctx.pathParam("id"))).orElseThrow(NotFoundResponse::new);
+    } catch (NumberFormatException e) {
+      throw new NotFoundResponse();
+    }
+  }
+
+  private Map<String, Object> donacionParaVista(Donacion donacion, String rol) {
     Bien bien = donacion.getBien();
-    Map<String, String> fila = new HashMap<>();
+    Map<String, Object> fila = new HashMap<>();
     fila.put("id", donacion.getId().toString());
     fila.put("bien", bien.getSubcategoria().nombre());
     fila.put("cantidad", (bien.getCantidad() + " " + Objects.toString(bien.getUnidad(), "")).trim());
-    fila.put("fecha", Objects.toString(donacion.getFecha(), ""));
+    String fecha = donacion.getFecha().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+    fila.put("fecha", fecha);
     fila.put("actualizado", donacion.getHistorialEstados().stream()
-        .map(RegistroCambioEstado::fecha).filter(Objects::nonNull).max(java.util.Date::compareTo)
-        .map(java.util.Date::toString).orElse(fila.get("fecha")));
+        .map(RegistroCambioEstado::fecha).filter(Objects::nonNull).max(java.time.LocalDateTime::compareTo)
+        .map(cambio -> cambio.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))).orElse(fecha));
     fila.put("estado", donacion.getEstado().name());
+    fila.put("fotoBien", fotoBienParaVista(donacion, rol));
+    if (!donacion.getFotosRecepcion().isEmpty()) fila.put("tieneFotos", "true");
     fila.put("estadoTexto", textoEstado(donacion.getEstado()));
     fila.put("categoria", bien.getSubcategoria().getCategoria().name());
     fila.put("subcategoria", bien.getSubcategoria().name());
@@ -617,16 +931,34 @@ public class DonacionController {
   }
 
   private String textoEstado(EstadoDonacion estado) {
-    return DatosMock.estados().stream().filter(e -> e.get("valor").equals(estado.name()))
-        .map(e -> e.get("texto")).findFirst().orElse(estado.name());
+    return estado.nombre();
   }
 
   public Map<String, Object> entregadas() {
     Map<String, Object> model = new HashMap<>();
     model.put("titulo", "Donaciones entregadas");
     model.put("seccion", "entregadas");
-    // List<Donacion> entregadas = donacionesRepository.obtenerTodas().stream().filter(d -> d.getEstado() == EstadoDonacion.ENTREGADA).toList();
-    model.put("entregas", DatosMock.donacionesEntregadas());   // MOCK
+    // Las coordenadas y la foto de esta vista todavía salen de DatosMock.
+    model.put("entregas", DatosMock.donacionesEntregadas(donacionesRepository.buscarPorEstado(EstadoDonacion.ENTREGADA)));
     return model;
+  }
+
+  public Map<String, Object> noRecibida(Context ctx) {
+    Map<String, Object> model = new HashMap<>();
+    model.put("titulo", "Informar entrega no recibida");
+    model.put("rol", "entidad");
+    model.put("seccion", "donaciones");
+
+    Donacion donacion = donacionDeLaEntidad(ctx);
+    model.put("donacion", donacionParaVista(donacion, "entidad"));
+    model.put("puedeInformar", donacion.getEstado() == EstadoDonacion.EN_TRASLADO);
+    return model;
+  }
+
+  // La administradora revisó la entrega no recibida: logística la deja Pendiente y avisa En depósito por gRPC
+  public void reingresarADeposito(Context ctx) {
+    ReingresarEntregaResponse response = logisticaGrpcClient.reingresarEntrega(Long.parseLong(ctx.pathParam("id")));
+    ctx.sessionAttribute("aviso", response.getMensaje());
+    ctx.redirect("/admin/donaciones");
   }
 }
